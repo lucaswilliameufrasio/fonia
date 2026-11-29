@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.0-alpha.6
 
 - fix: manter o painel do menu no tamanho do conteúdo
 - fix: liberar na abertura seguinte os taps e agregados deixados por um encerramento brusco
