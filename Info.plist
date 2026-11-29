@@ -5,7 +5,9 @@
 	<key>CFBundleExecutable</key>
 	<string>Fonia</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.fonia.mixer</string>
+	<string>com.github.lucaswilliameufrasio.fonia</string>
+	<key>FoniaPrerelease</key>
+	<string>alpha</string>
 	<key>CFBundleName</key>
 	<string>Fonia</string>
 	<key>CFBundlePackageType</key>

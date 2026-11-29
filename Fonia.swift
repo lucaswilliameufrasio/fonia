@@ -1,225 +1,105 @@
 import AppKit
-import CoreAudio
 import ServiceManagement
 import SwiftUI
 
-struct Source: Identifiable {
-    let id: String
-    let name: String
-    var objects: [NSNumber]
-}
-
-@MainActor
-final class Mixer: ObservableObject {
-    private struct SavedLevel: Codable {
-        let level: Float
-        let beforeMute: Float?
-    }
-    private let defaults = UserDefaults.standard
-    private var saved = [String: SavedLevel]()
-    private var beforeMute = [String: Float]()
-    @Published var rememberLevels: Bool {
-        didSet {
-            defaults.set(rememberLevels, forKey: "rememberLevels")
-            if rememberLevels {
-                for key in levels.keys { remember(key) }
-            } else {
-                saved.removeAll()
-                defaults.removeObject(forKey: "savedLevels")
-            }
-        }
-    }
-    @Published private(set) var sources = [Source]()
-    @Published private(set) var levels = [String: Float]()
-    @Published private(set) var outputName = ""
-    @Published private(set) var master: Float = -1
-    @Published var message = ""
-    private var output: UInt32 = 0
-    private var channels = [String: FoniaChannel]()
-    private var timer: Timer?
-
-    init() {
-        rememberLevels = UserDefaults.standard.bool(forKey: "rememberLevels")
-        if rememberLevels, let data = defaults.data(forKey: "savedLevels"),
-           let decoded = try? JSONDecoder().decode([String: SavedLevel].self, from: data) {
-            saved = decoded.filter { (0...1).contains($0.value.level) }
-        }
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-    }
-
-    func refresh() {
-        let device = FoniaOutput()
-        var groups = [String: Source]()
-        for object in FoniaProcesses() {
-            let pid = FoniaPID(object.uint32Value)
-            guard pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { continue }
-            let identity = SourceIdentity.resolve(pid: pid, object: object.uint32Value)
-            let key = identity.id
-            guard FoniaActive(object.uint32Value) || channels[key] != nil else { continue }
-            groups[key, default: Source(id: key, name: identity.name, objects: [])].objects.append(object)
-        }
-        for (key, channel) in channels {
-            let previous = sources.first { $0.id == key }
-            if device != output || Set(previous?.objects ?? []) != Set(groups[key]?.objects ?? []) {
-                channel.stop()
-                channels.removeValue(forKey: key)
-                if let source = groups[key], device != 0 {
-                    connect(source, device: device, value: levels[key] ?? 1)
-                } else {
-                    levels.removeValue(forKey: key)
-                    beforeMute.removeValue(forKey: key)
-                }
-            }
-        }
-        if rememberLevels, device != 0 {
-            let existing = Set(sources.map(\.id))
-            for source in groups.values where channels[source.id] == nil && (!existing.contains(source.id) || output == 0) {
-                if let setting = saved[source.id], setting.level < 1 {
-                    beforeMute[source.id] = setting.beforeMute
-                    connect(source, device: device, value: setting.level)
-                }
-            }
-        }
-        output = device
-        outputName = FoniaOutputName(device)
-        master = FoniaVolume(device)
-        sources = groups.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    func setMaster(_ value: Float) {
-        guard output == FoniaOutput(), FoniaSetVolume(output, value) else {
-            message = output != FoniaOutput() || output == 0
-                ? "A saída mudou ou foi desconectada. Selecione uma saída em Ajustes do Sistema → Som."
-                : "Esta saída não aceitou o ajuste. Use o controle do dispositivo ou o volume por aplicativo."
-            refresh()
-            return
-        }
-        master = value
-    }
-
-    func setLevel(_ source: Source, _ value: Float) {
-        let previous = levels[source.id] ?? 1
-        if value >= 1 {
-            channels.removeValue(forKey: source.id)?.stop()
-            levels.removeValue(forKey: source.id)
-        } else if let channel = channels[source.id] {
-            channel.setLevel(value)
-            levels[source.id] = value
-        } else {
-            connect(source, device: output, value: value)
-        }
-        guard (levels[source.id] ?? 1) == value else { return }
-        if value == 0 && previous > 0 { beforeMute[source.id] = previous }
-        if value > 0 { beforeMute.removeValue(forKey: source.id) }
-        remember(source.id)
-    }
-
-    private func remember(_ key: String) {
-        guard rememberLevels, !key.hasPrefix("pid:") else { return }
-        saved[key] = levels[key].map { SavedLevel(level: $0, beforeMute: beforeMute[key]) }
-        if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: "savedLevels") }
-    }
-
-    func toggleMute(_ source: Source) {
-        let muted = levels[source.id] == 0
-        setLevel(source, muted ? (beforeMute[source.id] ?? 1) : 0)
-    }
-
-    private func connect(_ source: Source, device: UInt32, value: Float) {
-        do {
-            channels[source.id] = try FoniaChannel(source.objects, output: device, gain: value)
-            levels[source.id] = value
-        } catch {
-            levels.removeValue(forKey: source.id)
-            let failure = error as NSError
-            if device == 0 || device != FoniaOutput() || !FoniaOutputs().contains(NSNumber(value: device)) {
-                message = "A saída mudou ou foi desconectada. Selecione uma saída em Ajustes do Sistema → Som e tente novamente."
-            } else if failure.domain == NSOSStatusErrorDomain &&
-                        [Int(kAudioDevicePermissionsError), -54, 0x7065726d].contains(failure.code) {
-                message = "O acesso ao áudio de \(source.name) foi negado. Autorize o Fonia em Privacidade e Segurança → Gravação de Tela e Áudio do Sistema."
-            } else {
-                message = "Não foi possível capturar \(source.name) (Core Audio: \(failure.code)). Inicie a reprodução no aplicativo e tente ajustar o volume novamente."
-            }
-        }
-    }
-}
-
-struct Fader: View {
-    let name: String
-    @Binding var level: Float
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(name).lineLimit(1)
-                Spacer()
-                Text("\(Int((level * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
-            }
-            Slider(value: $level, in: 0...1).accessibilityLabel(name)
-        }
-    }
-}
-
 @main
 struct Fonia: App {
-    @StateObject private var mixer = Mixer()
-    @StateObject private var voice = Voice()
+    @StateObject private var mixer: Mixer
+    @StateObject private var voice: Voice
+    @StateObject private var board: Soundboard
     @State private var showingVoice = false
+
+    init() {
+        let mixer = Mixer()
+        let voice = Voice()
+        let board = Soundboard()
+        _mixer = StateObject(wrappedValue: mixer)
+        _voice = StateObject(wrappedValue: voice)
+        _board = StateObject(wrappedValue: board)
+        board.playRequest = { [weak voice] url, volume in
+            voice?.playSound(url, volume: volume)
+        }
+        voice.onSpeech = { [weak mixer] level in
+            mixer?.noteSpeech(level)
+        }
+        voice.onEngine = { [weak mixer] open in
+            mixer?.setVoiceOpen(open)
+        }
+        voice.onBindingsChanged = { [weak voice, weak board] in
+            guard let voice, let board else { return }
+            registerHotkeys(voice: voice, board: board)
+        }
+        board.onBindingsChanged = { [weak voice, weak board] in
+            guard let voice, let board else { return }
+            registerHotkeys(voice: voice, board: board)
+        }
+        board.reload()
+        FoniaObserve {
+            mixer.refresh()
+            voice.refresh()
+        }
+        registerHotkeys(voice: voice, board: board)
+    }
+
     var body: some Scene {
-        MenuBarExtra("Fonia", systemImage: "slider.vertical.3") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Saída do Mac").font(.headline)
-                if mixer.master >= 0 {
-                    Fader(name: mixer.outputName, level: Binding(get: { mixer.master }, set: mixer.setMaster))
-                } else {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(mixer.outputName)
-                        Text("Sem ajuste geral pelo macOS. Use os controles por aplicativo.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Divider()
-                Text("Aplicativos").font(.headline)
-                if mixer.sources.isEmpty {
-                    Text("Nenhum aplicativo tocando agora.").foregroundStyle(.secondary)
-                } else if mixer.sources.count <= 5 {
-                    sourceRows
-                } else {
-                    ScrollView {
-                        sourceRows
-                    }.frame(height: 270)
-                }
-                if !mixer.message.isEmpty {
-                    Text(mixer.message).font(.callout)
-                    Button("Dispensar") { mixer.message = "" }
-                }
-                Divider()
-                DisclosureGroup(voice.state == .running ? "Modificador de voz · microfone ativo" : "Modificador de voz", isExpanded: $showingVoice) {
-                    VoicePanel(voice: voice)
-                }
-                HStack {
-                    SoundboardButton()
-                    Spacer()
-                    SettingsLink { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Ajustes do Fonia").help("Ajustes do Fonia")
-                        .keyboardShortcut(",", modifiers: .command)
-                    Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: "power") }
-                        .accessibilityLabel("Encerrar Fonia").help("Encerrar Fonia")
-                }
-            }
-            .padding(16)
-            .frame(width: 320)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxHeight: .infinity, alignment: .top)
+        MenuBarExtra {
+            menu
+        } label: {
+            Image(systemName: voice.menuSymbol)
         }.menuBarExtraStyle(.window)
         Window("Painel de sons", id: "sounds") {
-            SoundboardPanel(voice: voice)
-        }.defaultSize(width: 500, height: 320)
+            SoundboardPanel(board: board, voice: voice)
+        }.defaultSize(width: 560, height: 420)
         Settings {
             FoniaSettings(voice: voice, mixer: mixer)
         }.windowResizability(.contentSize)
+    }
+
+    private var menu: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Saída do Mac").font(.headline)
+            if mixer.master >= 0 {
+                Fader(name: mixer.outputName, level: Binding(get: { mixer.master }, set: mixer.setMaster))
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mixer.outputName)
+                    Text("Sem ajuste geral pelo macOS. Use os controles por aplicativo.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            Text("Aplicativos").font(.headline)
+            if mixer.ducking {
+                Text("Apps abaixados enquanto você fala.").font(.caption).foregroundStyle(.secondary)
+            }
+            if mixer.sources.isEmpty {
+                Text("Nenhum aplicativo tocando agora.").foregroundStyle(.secondary)
+            } else if mixer.sources.count <= 5 {
+                sourceRows
+            } else {
+                ScrollView { sourceRows }.frame(height: 320)
+            }
+            if !mixer.message.isEmpty {
+                Text(mixer.message).font(.callout)
+                Button("Dispensar") { mixer.message = "" }
+            }
+            Divider()
+            DisclosureGroup(voice.state == .running ? "Modificador de voz · microfone ativo" : "Modificador de voz", isExpanded: $showingVoice) {
+                VoicePanel(voice: voice)
+            }
+            HStack {
+                SoundboardButton()
+                Spacer()
+                SettingsLink { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Ajustes do Fonia").help("Ajustes do Fonia")
+                    .keyboardShortcut(",", modifiers: .command)
+                Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: "power") }
+                    .accessibilityLabel("Encerrar Fonia").help("Encerrar Fonia")
+            }
+        }
+        .padding(16)
+        .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var sourceRows: some View {
@@ -232,12 +112,72 @@ struct Fonia: App {
 
     private func fader(for source: Source) -> some View {
         let muted = mixer.levels[source.id] == 0
-        return HStack {
-            Button { mixer.toggleMute(source) } label: {
-                Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2")
-            }.accessibilityLabel("\(muted ? "Restaurar volume de" : "Silenciar") \(source.name)")
-            Fader(name: source.name, level: Binding(get: { mixer.levels[source.id] ?? 1 },
-                                                   set: { mixer.setLevel(source, $0) }))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center) {
+                if let icon = source.icon {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: icon.path))
+                        .resizable().frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                }
+                Button { mixer.toggleMute(source) } label: {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2")
+                }.accessibilityLabel("\(muted ? "Restaurar volume de" : "Silenciar") \(source.name)")
+                Fader(name: source.name, level: Binding(
+                    get: { mixer.levels[source.id] ?? 1 },
+                    set: { mixer.setLevel(source, $0) })) { editing in
+                    mixer.setEditing(source.id, editing)
+                }
+            }
+            Menu(mixer.routeTitle(for: source)) {
+                Button("Saída do Mac") { mixer.setRoute(source, nil) }
+                ForEach(mixer.endpoints) { endpoint in
+                    Button(endpoint.kind == .physical ? endpoint.name : "\(endpoint.name) · virtual") {
+                        mixer.setRoute(source, endpoint.uid)
+                    }
+                }
+            }.controlSize(.small)
+            .accessibilityLabel("Saída de \(source.name)")
+        }
+    }
+}
+
+@MainActor
+private func registerHotkeys(voice: Voice, board: Soundboard) {
+    var actions: [(id: UInt32, chord: KeyChord, press: () -> Void, release: (() -> Void)?)] = []
+    if !voice.pushToTalk {
+        actions.append((1, voice.muteChord, { [weak voice] in voice?.toggleTransmission() }, nil))
+    }
+    if voice.pushToTalk, voice.talkChord.keyCode != nil {
+        actions.append((
+            2,
+            voice.talkChord,
+            { [weak voice] in voice?.setPushToTalk(true) },
+            { [weak voice] in voice?.setPushToTalk(false) }))
+    }
+    var index: UInt32 = 10
+    for binding in board.clipBindings {
+        let url = binding.url
+        actions.append((index, binding.chord, { [weak board] in board?.play(url) }, nil))
+        index += 1
+    }
+    let talk = voice.pushToTalk && voice.talkChord.keyCode == nil ? voice.talkChord : nil
+    HotkeyCenter.shared.replace(actions, talk: talk) { [weak voice] held in
+        voice?.setPushToTalk(held)
+    }
+}
+
+struct Fader: View {
+    let name: String
+    @Binding var level: Float
+    var onEditing: (Bool) -> Void = { _ in }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(name).lineLimit(1)
+                Spacer()
+                Text("\(Int((level * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: $level, in: 0...1, onEditingChanged: onEditing).accessibilityLabel(name)
         }
     }
 }
@@ -245,19 +185,33 @@ struct Fonia: App {
 private struct FoniaSettings: View {
     @ObservedObject var voice: Voice
     @ObservedObject var mixer: Mixer
+    @StateObject private var capture = ChordCapture()
     @State private var status = SMAppService.mainApp.status
     @State private var errorMessage = ""
+    @State private var signature = currentBuildSignature()
+    @State private var updateMessage = ""
+    @State private var checkingUpdate = false
+    private enum CaptureTarget { case mute, talk }
+    @State private var target: CaptureTarget?
 
     var body: some View {
         Form {
             Section("Geral") {
                 Toggle("Lembrar volume por aplicativo", isOn: $mixer.rememberLevels)
+                Toggle("Abaixar outros apps enquanto você fala", isOn: $mixer.duckEnabled)
+                if mixer.duckEnabled {
+                    Slider(value: $mixer.duckAmount, in: 0.1...0.8).accessibilityLabel("Quanto os outros apps abaixam")
+                    Text("O volume dos aplicativos cai para \(Int((mixer.duckAmount * 100).rounded()))% enquanto há voz no microfone.").font(.caption)
+                }
                 Toggle("Iniciar com o Mac", isOn: Binding(
                     get: { status == .enabled || status == .requiresApproval },
                     set: { enabled in
                         do {
-                            if enabled { try SMAppService.mainApp.register() }
-                            else { try SMAppService.mainApp.unregister() }
+                            if enabled {
+                                try SMAppService.mainApp.register()
+                            } else {
+                                try SMAppService.mainApp.unregister()
+                            }
                             errorMessage = ""
                         } catch {
                             errorMessage = "Não foi possível alterar o início automático. Mova o Fonia para Aplicativos e confira os Itens de Início do macOS. \(error.localizedDescription)"
@@ -265,16 +219,76 @@ private struct FoniaSettings: View {
                         status = SMAppService.mainApp.status
                     }))
                 Text("Abre o mixer na barra de menus quando você inicia a sessão. O microfone continua desligado.").font(.caption)
-                if !errorMessage.isEmpty { Text(errorMessage) }
+                if !errorMessage.isEmpty {
+                    Text(errorMessage)
+                }
                 if status == .requiresApproval || !errorMessage.isEmpty {
                     Button("Abrir Itens de Início do macOS") { SMAppService.openSystemSettingsLoginItems() }
                 }
             }
+            Section("Atalhos") {
+                Toggle("Push-to-talk", isOn: $voice.pushToTalk)
+                Text(voice.pushToTalk
+                     ? "Segure \(chordTitle(voice.talkChord)) para falar. Soltar muta a voz e mantém o microfone aberto até você desativar."
+                     : "\(chordTitle(voice.muteChord)) muta ou reativa a voz. Se o microfone estiver desligado, o atalho liga.")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                if voice.pushToTalk {
+                    Button(capture.listening && target == .talk ? "Pressione o atalho…" : "Atalho de falar: \(chordTitle(voice.talkChord))") {
+                        target = .talk
+                        capture.start { chord in
+                            if let chord {
+                                voice.talkChord = chord
+                            }
+                            target = nil
+                        }
+                    }
+                    Button("Usar Control+Option") {
+                        voice.talkChord = KeyChord(keyCode: nil, modifiers: KeyModifier([.control, .option]).rawValue, label: "segurar")
+                    }
+                } else {
+                    Button(capture.listening && target == .mute ? "Pressione o atalho…" : "Atalho de mudo: \(chordTitle(voice.muteChord))") {
+                        target = .mute
+                        capture.start { chord in
+                            if let chord {
+                                voice.muteChord = chord
+                            }
+                            target = nil
+                        }
+                    }
+                }
+                Text("Esc cancela a gravação do atalho. O atalho de um som fica no botão direito do painel de sons.").font(.caption)
+            }
             Section("Microfone para chamadas") { DriverPanel(voice: voice) }
-        }.formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
+            Section("Atualização") {
+                Text("Versão \(installedReleaseTag())").font(.callout)
+                Text(signature.detail).font(.caption).fixedSize(horizontal: false, vertical: true)
+                Button(checkingUpdate ? "Consultando…" : "Procurar atualização") {
+                    checkingUpdate = true
+                    Task {
+                        let result = await UpdateLookup.fetch(current: installedReleaseTag())
+                        checkingUpdate = false
+                        switch result {
+                        case .success(let release):
+                            if let release {
+                                updateMessage = "Há uma versão mais nova: \(release.tag)."
+                                NSWorkspace.shared.open(release.page)
+                            } else {
+                                updateMessage = "Esta é a versão mais nova publicada."
+                            }
+                        case .failure(let error):
+                            updateMessage = error.localizedDescription
+                        }
+                    }
+                }.disabled(checkingUpdate)
+                if !updateMessage.isEmpty {
+                    Text(updateMessage).font(.caption)
+                }
+            }
+        }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
             status = SMAppService.mainApp.status
+            signature = currentBuildSignature()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status = SMAppService.mainApp.status

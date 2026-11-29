@@ -1,3 +1,26 @@
+## Unreleased
+
+- fix: manter o painel do menu no tamanho do conteúdo
+- fix: liberar na abertura seguinte os taps e agregados deixados por um encerramento brusco
+- fix: soltar o controle em 100% sem recriar o tap enquanto ele ainda está sendo arrastado
+- fix: limitar a soma da voz com os sons para não estourar
+- fix: reconhecer BlackHole pelo identificador, inclusive com o nome alterado
+- fix: apagar o pacote baixado depois que o Instalador fecha
+- melhoria: ouvir a própria voz nos fones enquanto a chamada recebe outra saída
+- melhoria: escolher o microfone físico dentro do Fonia
+- melhoria: lembrar preset, destino, monitor, microfone e volume de cada som
+- melhoria: mostrar microfone aberto ou mutado, o nível de entrada e aviso quando amostras são descartadas
+- melhoria: ajustar o volume geral também em saídas que só expõem canais
+- melhoria: ícone do aplicativo e atualização da lista sem consulta periódica
+- melhoria: tocar vários sons durante a chamada, com o painel fechado
+- melhoria: presets com equalização, e gate de ruído na voz ao vivo
+- feat: atalhos globais e push-to-talk
+- feat: um mix só para a voz e os sons da chamada
+- feat: saída por aplicativo
+- feat: abaixar os outros apps enquanto há voz
+- feat: identificador estável, assinatura visível e aviso de atualização que abre a release
+- feat: aceitar outra interface virtual como destino da chamada
+
 ## v0.1.0-alpha.5
 
 - feat: compactar mixer, lembrar volumes e testar o microfone

@@ -3,6 +3,7 @@ import AppKit
 struct SourceIdentity {
     let id: String
     let name: String
+    let icon: URL?
 
     // Chromium and Electron may expose only an unregistered helper PID.
     static func owner(of executable: URL) -> URL? {
@@ -26,9 +27,12 @@ struct SourceIdentity {
             let title = bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
             return Self(id: bundle?.bundleIdentifier ?? owner.path,
-                        name: title.flatMap { $0.isEmpty ? nil : $0 } ?? owner.deletingPathExtension().lastPathComponent)
+                        name: title.flatMap { $0.isEmpty ? nil : $0 } ?? owner.deletingPathExtension().lastPathComponent,
+                        icon: owner)
         }
-        return Self(id: identifier ?? "pid:\(pid)",
-                    name: running?.localizedName ?? executable?.lastPathComponent ?? identifier ?? "Fonte não identificada (\(pid))")
+        let fallback = executable?.path ?? identifier
+        return Self(id: fallback ?? "pid:\(pid)",
+                    name: running?.localizedName ?? executable?.lastPathComponent ?? identifier ?? "Fonte não identificada (\(pid))",
+                    icon: nil)
     }
 }

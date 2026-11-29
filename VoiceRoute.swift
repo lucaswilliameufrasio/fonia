@@ -7,11 +7,20 @@ final class MicFeed: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let capture = AVCaptureSession()
     let player = AVAudioPlayerNode()
     let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
-    private let queue = DispatchQueue(label: "local.fonia.voice.capture")
+    var onLevel: ((Float, Bool) -> Void)?
+    private let queue = DispatchQueue(label: "com.github.lucaswilliameufrasio.fonia.voice")
     private let available = DispatchSemaphore(value: 4)
+    private var gate = NoiseGate()
+    private var lastLevel = DispatchTime.now()
 
-    func configure() throws {
-        guard let mic = AVCaptureDevice.default(for: .audio) else {
+    func configure(uniqueID: String?) throws {
+        let mic: AVCaptureDevice?
+        if let uniqueID, !uniqueID.isEmpty {
+            mic = AVCaptureDevice(uniqueID: uniqueID)
+        } else {
+            mic = AVCaptureDevice.default(for: .audio)
+        }
+        guard let mic else {
             throw VoiceRouteError("Nenhum microfone disponível.")
         }
         let input = try AVCaptureDeviceInput(device: mic)
@@ -32,17 +41,37 @@ final class MicFeed: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let frames = sample.numSamples
-        guard frames > 0, frames <= 8192, available.wait(timeout: .now()) == .success else { return }
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(frames)) else {
+        if frames <= 0 || frames > 8192 || available.wait(timeout: .now()) != .success {
+            publish(0, dropped: true)
+            return
+        }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(frames)),
+              let samples = buffer.floatChannelData?[0] else {
             available.signal()
+            publish(0, dropped: true)
             return
         }
         buffer.frameLength = UInt32(frames)
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList) == noErr else {
             available.signal()
+            publish(0, dropped: true)
             return
         }
+        let level = gate.process(samples: samples, count: frames)
+        publish(level, dropped: false)
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [available] _ in available.signal() }
+    }
+
+    private func publish(_ level: Float, dropped: Bool) {
+        let now = DispatchTime.now()
+        if !dropped && now < lastLevel + .milliseconds(50) {
+            return
+        }
+        lastLevel = now
+        let report = onLevel
+        DispatchQueue.main.async {
+            report?(level, dropped)
+        }
     }
 
     func stop() {

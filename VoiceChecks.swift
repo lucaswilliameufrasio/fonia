@@ -45,13 +45,17 @@ struct VoiceChecks {
     }
 
     static func main() throws {
-        for (preset, expected) in [(VoicePreset.natural, 440.0), (.deep, 311.1), (.bright, 659.3)] {
+        for (preset, expected) in [(VoicePreset.natural, 440.0), (.deep, 329.6), (.bright, 587.3)] {
             let output = try measure(preset, tone: 440)
             precondition(abs(output.frequency - expected) < 12 && output.rms > 0.02)
         }
         let middle = try measure(.radio, tone: 1200)
         let bass = try measure(.radio, tone: 80)
         precondition(middle.rms > bass.rms * 3)
+        let combined = try LimitedMix.peak(voice: 1, sound: 1)
+        precondition(combined < 1.05 && combined > 0.2, "Soma da voz com o som passou de 1: \(combined)")
+        let single = try LimitedMix.peak(voice: 0.4, sound: 0)
+        precondition(single > 0.15 && single < 0.7, "Sinal moderado foi alterado demais: \(single)")
         print("Quatro presets verificados por renderização offline.")
     }
 }

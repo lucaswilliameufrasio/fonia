@@ -1,4 +1,5 @@
 // Compile as a standalone test translation unit to exercise the real callback.
+#import <Foundation/Foundation.h>
 #import <CoreAudio/CoreAudio.h>
 #include <assert.h>
 
@@ -6,22 +7,45 @@ static const AudioObjectID fixture = 0xfffffffe;
 static AudioObjectPropertySelector supported;
 static Boolean adjustable;
 static float fixtureVolume;
+static Boolean channelMode;
+static float channelVolume[9];
+static BOOL mainElement(const AudioObjectPropertyAddress *address) {
+    return address->mElement == kAudioObjectPropertyElementMain && address->mSelector == supported;
+}
+static BOOL channelElement(const AudioObjectPropertyAddress *address) {
+    return channelMode && address->mSelector == kAudioDevicePropertyVolumeScalar && address->mElement >= 1 && address->mElement <= 2;
+}
 static OSStatus canWrite(AudioObjectID device, const AudioObjectPropertyAddress *address, Boolean *result) {
     if (device != fixture) { return AudioObjectIsPropertySettable(device, address, result); }
+    if (channelElement(address)) {
+        *result = true;
+        return noErr;
+    }
+    if (!mainElement(address)) { return kAudioHardwareUnknownPropertyError; }
     *result = adjustable;
-    return address->mSelector == supported ? noErr : kAudioHardwareUnknownPropertyError;
+    return noErr;
 }
 static OSStatus getData(AudioObjectID device, const AudioObjectPropertyAddress *address, UInt32 qualifierSize,
                         const void *qualifier, UInt32 *size, void *data) {
     if (device != fixture) { return AudioObjectGetPropertyData(device, address, qualifierSize, qualifier, size, data); }
-    assert(address->mSelector == supported && address->mElement == 0 && *size == sizeof(float));
+    assert(*size == sizeof(float));
+    if (channelElement(address)) {
+        *(float *)data = channelVolume[address->mElement];
+        return noErr;
+    }
+    assert(mainElement(address));
     *(float *)data = fixtureVolume;
     return noErr;
 }
 static OSStatus setData(AudioObjectID device, const AudioObjectPropertyAddress *address, UInt32 qualifierSize,
                         const void *qualifier, UInt32 size, const void *data) {
     if (device != fixture) { return AudioObjectSetPropertyData(device, address, qualifierSize, qualifier, size, data); }
-    assert(adjustable && address->mSelector == supported && address->mElement == 0 && size == sizeof(float));
+    assert(size == sizeof(float));
+    if (channelElement(address)) {
+        channelVolume[address->mElement] = *(const float *)data;
+        return noErr;
+    }
+    assert(adjustable && mainElement(address));
     fixtureVolume = *(const float *)data;
     return noErr;
 }
@@ -58,6 +82,16 @@ int main(void) {
         }
         supported = 0;
         assert(FoniaVolume(fixture) < 0 && !FoniaSetVolume(fixture, .5f));
+        channelMode = true;
+        channelVolume[1] = .4f;
+        channelVolume[2] = .4f;
+        assert(FoniaVolume(fixture) == .4f);
+        assert(FoniaSetVolume(fixture, .2f));
+        assert(channelVolume[1] == .2f && channelVolume[2] == .2f);
+        assert(FoniaOwnAggregate(@"Fonia • reprodução"));
+        assert(!FoniaOwnAggregate(@"BlackHole 2ch"));
+        assert(FoniaOwnTap(@"Fonia"));
+        assert(!FoniaOwnTap(@"Fonia • reprodução"));
     }
     return 0;
 }

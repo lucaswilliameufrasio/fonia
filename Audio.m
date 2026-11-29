@@ -68,31 +68,187 @@ NSArray<NSNumber *> *FoniaOutputs(void) {
     return outputs;
 }
 NSString *FoniaOutputName(unsigned int device) { return string(device, kAudioObjectPropertyName) ?: @"Sem saída"; }
-static BOOL findVolume(unsigned int device, AudioObjectPropertyAddress *address, float *value) {
-    const AudioObjectPropertySelector selectors[] = {
-        kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyVolumeScalar
-    };
-    for (size_t i = 0; i < sizeof(selectors) / sizeof(selectors[0]); i++) {
-        *address = (AudioObjectPropertyAddress){selectors[i], kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain};
-        Boolean writable = false;
-        UInt32 size = sizeof(*value);
-        if (!AudioObjectIsPropertySettable(device, address, &writable) && writable &&
-            !AudioObjectGetPropertyData(device, address, 0, NULL, &size, value)) {
-            return YES;
+static BOOL scalarAt(unsigned int device, AudioObjectPropertySelector selector, UInt32 element, float *value) {
+    AudioObjectPropertyAddress address = { selector, kAudioDevicePropertyScopeOutput, element };
+    Boolean writable = false;
+    UInt32 size = sizeof(*value);
+    if (AudioObjectIsPropertySettable(device, &address, &writable) || !writable) {
+        return NO;
+    }
+    return AudioObjectGetPropertyData(device, &address, 0, NULL, &size, value) == noErr;
+}
+static BOOL writeScalar(unsigned int device, AudioObjectPropertySelector selector, UInt32 element, float value) {
+    AudioObjectPropertyAddress address = { selector, kAudioDevicePropertyScopeOutput, element };
+    Boolean writable = false;
+    if (AudioObjectIsPropertySettable(device, &address, &writable) || !writable) {
+        return NO;
+    }
+    return AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof(value), &value) == noErr;
+}
+static float volumeAcrossChannels(unsigned int device, BOOL writing, float replacement) {
+    BOOL found = NO;
+    float first = 0;
+    BOOL wrote = NO;
+    for (UInt32 element = 1; element <= 8; element++) {
+        float value = 0;
+        if (!scalarAt(device, kAudioDevicePropertyVolumeScalar, element, &value)) {
+            if (found) {
+                break;
+            }
+            continue;
+        }
+        if (!found) {
+            first = value;
+            found = YES;
+        }
+        if (writing && writeScalar(device, kAudioDevicePropertyVolumeScalar, element, replacement)) {
+            wrote = YES;
         }
     }
-    return NO;
+    if (writing) {
+        return wrote ? replacement : -1;
+    }
+    return found ? first : -1;
 }
 float FoniaVolume(unsigned int device) {
-    AudioObjectPropertyAddress address;
-    float value;
-    return findVolume(device, &address, &value) ? value : -1;
+    float value = 0;
+    if (scalarAt(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain, &value)) {
+        return value;
+    }
+    if (scalarAt(device, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyElementMain, &value)) {
+        return value;
+    }
+    return volumeAcrossChannels(device, NO, 0);
 }
 BOOL FoniaSetVolume(unsigned int device, float value) {
-    AudioObjectPropertyAddress address;
-    float current;
-    return findVolume(device, &address, &current) &&
-        !AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof(value), &value);
+    if (writeScalar(device, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain, value)) {
+        return YES;
+    }
+    if (writeScalar(device, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyElementMain, value)) {
+        return YES;
+    }
+    return volumeAcrossChannels(device, YES, value) >= 0;
+}
+NSString *FoniaDeviceUID(unsigned int device) {
+    return string(device, kAudioDevicePropertyDeviceUID) ?: @"";
+}
+unsigned int FoniaTransport(unsigned int device) {
+    return number(device, kAudioDevicePropertyTransportType);
+}
+BOOL FoniaOwnAggregate(NSString *name) {
+    return [name isEqualToString:@"Fonia • reprodução"];
+}
+BOOL FoniaOwnTap(NSString *name) {
+    return [name isEqualToString:@"Fonia"];
+}
+static NSArray<NSNumber *> *objectIDs(AudioObjectPropertySelector selector) {
+    AudioObjectPropertyAddress address = { selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size) || !size) {
+        return @[];
+    }
+    NSMutableData *storage = [NSMutableData dataWithLength:size];
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, storage.mutableBytes)) {
+        return @[];
+    }
+    NSMutableArray *result = [NSMutableArray array];
+    const UInt32 *items = storage.bytes;
+    for (UInt32 index = 0; index < size / sizeof(UInt32); index++) {
+        [result addObject:@(items[index])];
+    }
+    return result;
+}
+static CATapDescription *tapDescription(AudioObjectID tap) {
+    AudioObjectPropertyAddress address = { kAudioTapPropertyDescription, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    CFTypeRef raw = NULL;
+    UInt32 size = sizeof(raw);
+    if (AudioObjectGetPropertyData(tap, &address, 0, NULL, &size, &raw) || !raw) {
+        return nil;
+    }
+    return (__bridge CATapDescription *)raw;
+}
+void FoniaRecover(void) {
+    for (NSNumber *device in objectIDs(kAudioHardwarePropertyDevices)) {
+        if (FoniaOwnAggregate(string(device.unsignedIntValue, kAudioObjectPropertyName))) {
+            AudioHardwareDestroyAggregateDevice(device.unsignedIntValue);
+        }
+    }
+    for (NSNumber *tap in objectIDs(kAudioHardwarePropertyTapList)) {
+        CATapDescription *description = tapDescription(tap.unsignedIntValue);
+        if (description && FoniaOwnTap(description.name)) {
+            AudioHardwareDestroyProcessTap(tap.unsignedIntValue);
+        }
+    }
+}
+static void (^audioEvent)(void);
+static _Atomic int refreshQueued;
+static NSMutableSet<NSNumber *> *watchedProcesses;
+static void watchProcesses(void);
+static OSStatus audioChanged(AudioObjectID object, UInt32 count, const AudioObjectPropertyAddress *addresses, void *context) {
+    (void)object;
+    (void)count;
+    (void)addresses;
+    (void)context;
+    watchProcesses();
+    if (!audioEvent || atomic_exchange(&refreshQueued, 1)) {
+        return noErr;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        atomic_store(&refreshQueued, 0);
+        void (^handler)(void) = audioEvent;
+        if (handler) {
+            handler();
+        }
+    });
+    return noErr;
+}
+static void observeProperty(AudioObjectID object, AudioObjectPropertySelector selector, BOOL adding) {
+    AudioObjectPropertyAddress address = { selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (adding) {
+        AudioObjectAddPropertyListener(object, &address, audioChanged, NULL);
+    } else {
+        AudioObjectRemovePropertyListener(object, &address, audioChanged, NULL);
+    }
+}
+static void watchProcesses(void) {
+    if (!watchedProcesses) {
+        watchedProcesses = [NSMutableSet set];
+    }
+    NSMutableSet<NSNumber *> *alive = [NSMutableSet set];
+    for (NSNumber *process in FoniaProcesses()) {
+        [alive addObject:process];
+        if ([watchedProcesses containsObject:process]) {
+            continue;
+        }
+        observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, YES);
+        [watchedProcesses addObject:process];
+    }
+    for (NSNumber *process in watchedProcesses.copy) {
+        if ([alive containsObject:process]) {
+            continue;
+        }
+        observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, NO);
+        [watchedProcesses removeObject:process];
+    }
+}
+void FoniaObserve(void (^handler)(void)) {
+    audioEvent = [handler copy];
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, YES);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, YES);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, YES);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, YES);
+    watchProcesses();
+}
+void FoniaIgnore(void) {
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, NO);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, NO);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, NO);
+    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, NO);
+    for (NSNumber *process in watchedProcesses) {
+        observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, NO);
+    }
+    [watchedProcesses removeAllObjects];
+    audioEvent = nil;
 }
 
 // The aggregate's physical input streams precede the appended stereo tap.

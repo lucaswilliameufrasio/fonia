@@ -15,6 +15,30 @@ enum DriverAction: CaseIterable {
 enum VirtualMicSetup {
     static let driver = URL(fileURLWithPath: "/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver")
 
+    static func cacheRoot() -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Fonia/DriverPackages", isDirectory: true)
+    }
+
+    static func sweepPackages(root: URL, keeping: URL?) {
+        guard let folders = try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: nil,
+            options: .skipsHiddenFiles) else {
+            return
+        }
+        let stale = stalePackageNames(folders.map(\.lastPathComponent), keeping: keeping?.lastPathComponent)
+        for name in stale {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(name, isDirectory: true))
+        }
+    }
+
+    static func removePackage(at package: URL) {
+        let folder = package.deletingLastPathComponent()
+        guard folder.lastPathComponent != "DriverPackages" else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     static func driverPresent(at url: URL = driver) -> Bool {
         var directory: ObjCBool = false
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
@@ -66,7 +90,10 @@ enum VirtualMicSetup {
             throw VoiceRouteError("Não foi possível obter o pacote na origem oficial.")
         }
         let manager = FileManager.default
-        let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = cacheRoot()
+        try manager.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        sweepPackages(root: root, keeping: nil)
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
             let package = folder.appendingPathComponent(action.filename)

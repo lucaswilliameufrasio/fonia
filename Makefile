@@ -5,10 +5,11 @@ BIN := $(APP)/Contents/MacOS/Fonia
 .PHONY: build
 build: $(BIN)
 
-$(BIN): Fonia.swift Soundboard.swift SourceIdentity.swift Voice.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift Audio.m Audio.h Info.plist Makefile
+SWIFT := ProductLogic.swift DeviceCatalog.swift SourceIdentity.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift CallMix.swift Hotkeys.swift UpdateCheck.swift Mixer.swift Voice.swift Soundboard.swift Fonia.swift
+$(BIN): $(SWIFT) Audio.m Audio.h Info.plist Makefile
 	mkdir -p "$(APP)/Contents/MacOS"
 	xcrun clang -target $(TARGET) -fobjc-arc -Wall -Werror -c Audio.m -o build/Audio.o
-	xcrun swiftc -target $(TARGET) -O -parse-as-library -import-objc-header Audio.h Fonia.swift Soundboard.swift SourceIdentity.swift Voice.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o "$(BIN)"
+	xcrun swiftc -target $(TARGET) -O -parse-as-library -import-objc-header Audio.h $(SWIFT) build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework Security -o "$(BIN)"
 	cp Info.plist "$(APP)/Contents/Info.plist"
 	codesign --force --sign - "$(APP)"
 
@@ -22,13 +23,15 @@ check-offline: build
 	codesign --verify --strict "$(APP)"
 	xcrun clang -target $(TARGET) -fobjc-arc -Wall -Werror AudioChecks.m -framework CoreAudio -framework Foundation -framework AudioToolbox -o build/audio-checks
 	build/audio-checks
-	xcrun swiftc -target $(TARGET) -parse-as-library VoiceEffects.swift VoiceChecks.swift -o build/voice-checks
+	xcrun swiftc -target $(TARGET) -parse-as-library ProductLogic.swift LogicChecks.swift -o build/logic-checks
+	build/logic-checks
+	xcrun swiftc -target $(TARGET) -parse-as-library VoiceEffects.swift VoiceChecks.swift -framework AudioToolbox -framework AVFAudio -o build/voice-checks
 	build/voice-checks
 	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h SourceIdentity.swift IdentityChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o build/identity-checks
 	build/identity-checks
-	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h VoiceRoute.swift VirtualMicSetup.swift VoiceEffects.swift RouteChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o build/route-checks
+	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h ProductLogic.swift VoiceRoute.swift VirtualMicSetup.swift VoiceEffects.swift RouteChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework CryptoKit -o build/route-checks
 	build/route-checks --offline
-	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h VoiceRoute.swift VirtualMicSetup.swift VoiceEffects.swift Voice.swift Soundboard.swift SoundChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o build/sound-checks
+	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h ProductLogic.swift DeviceCatalog.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift CallMix.swift Hotkeys.swift Voice.swift Soundboard.swift SoundChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework CryptoKit -o build/sound-checks
 	build/sound-checks
 
 .PHONY: release

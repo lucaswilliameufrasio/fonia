@@ -10,8 +10,15 @@ unsigned int FoniaOutput(void);
 unsigned int FoniaInput(void);
 NSArray<NSNumber *> *FoniaOutputs(void);
 NSString *FoniaOutputName(unsigned int device);
+NSString *FoniaDeviceUID(unsigned int device);
+unsigned int FoniaTransport(unsigned int device);
 float FoniaVolume(unsigned int device);
 BOOL FoniaSetVolume(unsigned int device, float value);
+BOOL FoniaOwnAggregate(NSString *name);
+BOOL FoniaOwnTap(NSString *name);
+void FoniaRecover(void);
+void FoniaObserve(void (^ _Nullable handler)(void));
+void FoniaIgnore(void);
 
 @interface FoniaChannel : NSObject
 + (nullable instancetype)channel:(NSArray<NSNumber *> *)processes output:(unsigned int)device gain:(float)gain error:(NSError **)error;

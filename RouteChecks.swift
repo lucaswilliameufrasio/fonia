@@ -32,6 +32,16 @@ struct RouteChecks {
                 fatalError("Pacote alterado foi aceito.")
             } catch is VoiceRouteError {}
         }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("fonia-packages-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let keep = root.appendingPathComponent("keep", isDirectory: true)
+        let stale = root.appendingPathComponent("stale", isDirectory: true)
+        try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
+        VirtualMicSetup.sweepPackages(root: root, keeping: keep)
+        precondition(FileManager.default.fileExists(atPath: keep.path))
+        precondition(!FileManager.default.fileExists(atPath: stale.path))
         if CommandLine.arguments.contains("--offline") { return }
         let original = FoniaOutput()
         guard original != 0 else { throw VoiceRouteError("Teste requer uma saída padrão.") }
