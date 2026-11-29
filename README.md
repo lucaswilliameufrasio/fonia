@@ -19,7 +19,7 @@ Na primeira alteração de volume de um app, autorize o acesso ao áudio do sist
 
 A engrenagem no rodapé do mixer abre **Ajustes**. Em **Geral**, ative **Iniciar com o Mac** para abrir o Fonia ao iniciar a sessão. A captura do microfone continua manual.
 
-1. Na barra de menus, abra **Fonia → Modificador de voz**. Escolha o microfone físico em **Microfone**. A entrada padrão do Mac continua disponível. Um dispositivo BlackHole não é aceito como microfone.
+1. Na barra de menus, abra **Fonia → Modificador de voz**. Isso abre uma janela comum, com o botão de fechar do macOS. O ícone de energia no menu encerra o Fonia. Escolha o microfone físico em **Microfone**. A entrada padrão do Mac continua disponível. Um dispositivo BlackHole não é aceito como microfone. O macOS pede o microfone ao ativar a voz, e a captura de áudio ao mudar o volume de um aplicativo. Abrir o Fonia não mostra esses pedidos.
 2. Escolha Natural, Grave, Aguda ou Rádio. O primeiro uso começa em Grave. Os presets alteram o tom e o timbre; a voz e os sons passam por um limitador para não estourar quando os dois tocam juntos.
 3. Em **Enviar para**, escolha a interface da chamada. Qualquer saída virtual ou agregada serve. Se houver BlackHole, o Fonia sugere primeiro o de 2 canais, depois o de 16 e então outro BlackHole, mesmo que o nome tenha sido alterado no Configurador de Áudio MIDI. O instalador oferecido continua sendo só o BlackHole 2ch oficial.
 4. **Ouvir nos fones** vem ligado na primeira abertura, no volume 70%, e envia uma cópia para o monitor enquanto a chamada recebe o destino. O painel mostra o nome desse dispositivo. Se ele for o mesmo da chamada, a cópia não é duplicada. Alto-falantes no monitor podem realimentar o microfone.

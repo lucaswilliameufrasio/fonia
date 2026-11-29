@@ -7,8 +7,6 @@ struct Fonia: App {
     @StateObject private var mixer: Mixer
     @StateObject private var voice: Voice
     @StateObject private var board: Soundboard
-    @State private var showingVoice = false
-
     init() {
         let mixer = Mixer()
         let voice = Voice()
@@ -47,6 +45,14 @@ struct Fonia: App {
         } label: {
             Image(systemName: voice.menuSymbol)
         }.menuBarExtraStyle(.window)
+        Window("Modificador de voz", id: "voice") {
+            ScrollView {
+                VoicePanel(voice: voice)
+                    .padding(20)
+                    .frame(maxWidth: 420)
+            }
+            .frame(minWidth: 380, minHeight: 420)
+        }.defaultSize(width: 420, height: 640)
         Window("Painel de sons", id: "sounds") {
             SoundboardPanel(board: board, voice: voice)
         }.defaultSize(width: 560, height: 420)
@@ -84,9 +90,7 @@ struct Fonia: App {
                 Button("Dispensar") { mixer.message = "" }
             }
             Divider()
-            DisclosureGroup(voice.state == .running ? "Modificador de voz · microfone ativo" : "Modificador de voz", isExpanded: $showingVoice) {
-                VoicePanel(voice: voice)
-            }
+            VoiceButton(voice: voice)
             HStack {
                 SoundboardButton()
                 Spacer()
@@ -163,6 +167,22 @@ private func registerHotkeys(voice: Voice, board: Soundboard) {
     let talk = voice.pushToTalk && voice.talkChord.keyCode == nil ? voice.talkChord : nil
     HotkeyCenter.shared.replace(actions, talk: talk) { [weak voice] held in
         voice?.setPushToTalk(held)
+    }
+}
+
+struct VoiceButton: View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var voice: Voice
+
+    var body: some View {
+        Button {
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "voice")
+        } label: {
+            Label(voice.state == .running ? "Modificador de voz · microfone ativo" : "Modificador de voz", systemImage: "waveform")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityHint("Abre uma janela que pode ser fechada pelo botão do macOS")
     }
 }
 
