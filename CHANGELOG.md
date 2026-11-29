@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.0-alpha.7
 
 - fix: abrir o modificador de voz numa janela com o botão de fechar do macOS
 - fix: manter o encerrar sempre visível no menu
