@@ -1,0 +1,93 @@
+{
+  "exact_grid": true,
+  "require_viewbox": true,
+  "forbid_text": true,
+  "forbid_images": true,
+  "optical": [],
+  "alignments": [],
+  "claims": [
+    {
+      "kind": "ratio",
+      "left": {
+        "id": "band-3",
+        "axis": "y"
+      },
+      "right": 768,
+      "expect": "half"
+    },
+    {
+      "kind": "ratio",
+      "left": {
+        "id": "band-2",
+        "axis": "y"
+      },
+      "right": 768,
+      "expect": "third"
+    },
+    {
+      "kind": "ratio",
+      "left": {
+        "id": "band-5",
+        "axis": "y"
+      },
+      "right": 768,
+      "expect": "quarter"
+    },
+    {
+      "kind": "ratio",
+      "left": {
+        "id": "band-1",
+        "axis": "y"
+      },
+      "right": {
+        "id": "band-4",
+        "axis": "y"
+      },
+      "expect": "half"
+    },
+    {
+      "kind": "ratio",
+      "left": {
+        "id": "port-left-pin",
+        "axis": "y"
+      },
+      "right": {
+        "id": "port-right-pin",
+        "axis": "y"
+      },
+      "expect": 1
+    },
+    {
+      "kind": "rotation",
+      "cx": 512,
+      "cy": 512,
+      "order": 2,
+      "points": [
+        [
+          176.0,
+          512.0
+        ],
+        [
+          848.0,
+          512.0
+        ]
+      ]
+    },
+    {
+      "kind": "rotation",
+      "cx": 512,
+      "cy": 512,
+      "order": 2,
+      "points": [
+        [
+          166.8631,
+          343.6655
+        ],
+        [
+          857.1369,
+          680.3345
+        ]
+      ]
+    }
+  ]
+}

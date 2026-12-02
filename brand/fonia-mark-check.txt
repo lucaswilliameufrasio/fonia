@@ -1,0 +1,7 @@
+pass  ratio matches half
+pass  ratio matches third
+pass  ratio matches quarter
+pass  ratio matches half
+pass  ratio matches 1
+pass  rotation of order 2
+pass  rotation of order 2

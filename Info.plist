@@ -10,6 +10,8 @@
 	<string>alpha</string>
 	<key>CFBundleName</key>
 	<string>Fonia</string>
+	<key>CFBundleIconFile</key>
+	<string>Fonia</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>

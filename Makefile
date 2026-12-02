@@ -6,11 +6,12 @@ BIN := $(APP)/Contents/MacOS/Fonia
 build: $(BIN)
 
 SWIFT := ProductLogic.swift DeviceCatalog.swift SourceIdentity.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift CallMix.swift Hotkeys.swift UpdateCheck.swift Mixer.swift Voice.swift Soundboard.swift Fonia.swift
-$(BIN): $(SWIFT) Audio.m Audio.h Info.plist Makefile
-	mkdir -p "$(APP)/Contents/MacOS"
+$(BIN): $(SWIFT) Audio.m Audio.h Info.plist Makefile brand/Fonia.icns
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	xcrun clang -target $(TARGET) -fobjc-arc -Wall -Werror -c Audio.m -o build/Audio.o
 	xcrun swiftc -target $(TARGET) -O -parse-as-library -import-objc-header Audio.h $(SWIFT) build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework Security -o "$(BIN)"
 	cp Info.plist "$(APP)/Contents/Info.plist"
+	cp brand/Fonia.icns "$(APP)/Contents/Resources/Fonia.icns"
 	codesign --force --sign - "$(APP)"
 
 .PHONY: check check-offline

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <path id="baffle-top" d="M 166.863 343.665 A 384.000 384.000 0 0 1 857.137 343.665 L 791.168 347.558 A 324.000 324.000 0 0 0 232.832 347.558 Z" fill="#FFFFFF"/>
+  <path id="baffle-bottom" d="M 857.137 680.335 A 384.000 384.000 0 0 1 166.863 680.335 L 232.832 676.442 A 324.000 324.000 0 0 0 791.168 676.442 Z" fill="#FFFFFF"/>
+  <path id="resonance-top" d="M 296.488 317.952 A 290.000 290.000 0 0 1 727.512 317.952 L 691.433 329.408 A 256.000 256.000 0 0 0 332.567 329.408 Z" fill="#FFFFFF"/>
+  <path id="resonance-bottom" d="M 727.512 706.048 A 290.000 290.000 0 0 1 296.488 706.048 L 332.567 694.592 A 256.000 256.000 0 0 0 691.433 694.592 Z" fill="#FFFFFF"/>
+  <path id="port-left-collar" d="M 128.000 512.000 A 48 48 0 1 0 224.000 512.000 A 48 48 0 1 0 128.000 512.000 Z M 148.000 512.000 A 28 28 0 1 1 204.000 512.000 A 28 28 0 1 1 148.000 512.000 Z" fill="#FFFFFF" fill-rule="evenodd"/>
+  <circle id="port-left-pin" cx="176" cy="512" r="14" fill="#FFFFFF"/>
+  <path id="port-right-collar" d="M 800.000 512.000 A 48 48 0 1 0 896.000 512.000 A 48 48 0 1 0 800.000 512.000 Z M 820.000 512.000 A 28 28 0 1 1 876.000 512.000 A 28 28 0 1 1 820.000 512.000 Z" fill="#FFFFFF" fill-rule="evenodd"/>
+  <circle id="port-right-pin" cx="848" cy="512" r="14" fill="#FFFFFF"/>
+  <rect id="band-1" x="311.0" y="432.0" width="50.0" height="160.0" rx="25.0" ry="25.0" fill="#FFFFFF"/>
+  <rect id="band-2" x="398.0" y="384.0" width="52.0" height="256.0" rx="26.0" ry="26.0" fill="#FFFFFF"/>
+  <rect id="band-3" x="483.0" y="320.0" width="58.0" height="384.0" rx="29.0" ry="29.0" fill="#FFFFFF"/>
+  <rect id="band-4" x="574.0" y="352.0" width="52.0" height="320.0" rx="26.0" ry="26.0" fill="#FFFFFF"/>
+  <rect id="band-5" x="663.0" y="416.0" width="50.0" height="192.0" rx="25.0" ry="25.0" fill="#FFFFFF"/>
+</svg>

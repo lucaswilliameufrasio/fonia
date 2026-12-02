@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Anodized Obsidian Studio Chassis Background -->
+    <linearGradient id="chassisBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#272D3A"/>
+      <stop offset="46%" stop-color="#171B24"/>
+      <stop offset="100%" stop-color="#0D0F15"/>
+    </linearGradient>
+
+    <!-- Subtle Overhead Studio Key Light on Chassis -->
+    <radialGradient id="topSheen" cx="0.5" cy="0.06" r="0.72">
+      <stop offset="0%" stop-color="#52607D" stop-opacity="0.34"/>
+      <stop offset="52%" stop-color="#232936" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#0D0F15" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Recessed Acoustic Transducer Cavity Well -->
+    <radialGradient id="cavityWell" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#181D27"/>
+      <stop offset="70%" stop-color="#0F1219"/>
+      <stop offset="93%" stop-color="#090B10"/>
+      <stop offset="100%" stop-color="#06080B"/>
+    </radialGradient>
+
+    <!-- Restrained Warm Signal-Orange Acoustic Glow Reflecting in Chamber -->
+    <radialGradient id="orangeAmbient" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FF5E24" stop-opacity="0.34"/>
+      <stop offset="42%" stop-color="#FF4D1A" stop-opacity="0.14"/>
+      <stop offset="76%" stop-color="#D9320B" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#0D0F15" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Terminal Pin Warm Halo -->
+    <radialGradient id="pinGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FF6A2B" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#FF4D1A" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#FF4D1A" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Unified Overhead Brushed Titanium Gradient (userSpaceOnUse across full chamber!) -->
+    <linearGradient id="chamberSilver" gradientUnits="userSpaceOnUse" x1="512" y1="128" x2="512" y2="896">
+      <stop offset="0%" stop-color="#F7F9FD"/>
+      <stop offset="28%" stop-color="#DCE3EE"/>
+      <stop offset="56%" stop-color="#C2CBD9"/>
+      <stop offset="82%" stop-color="#A6B1C3"/>
+      <stop offset="100%" stop-color="#8A95A8"/>
+    </linearGradient>
+
+    <!-- Unified Overhead Satin Gunmetal Gradient for Inner Resonance Arcs -->
+    <linearGradient id="innerArcMetal" gradientUnits="userSpaceOnUse" x1="512" y1="222" x2="512" y2="802">
+      <stop offset="0%" stop-color="#929FB6"/>
+      <stop offset="42%" stop-color="#6B768B"/>
+      <stop offset="78%" stop-color="#535D70"/>
+      <stop offset="100%" stop-color="#3F4757"/>
+    </linearGradient>
+
+    <!-- Machined Collar Gradient for Side Terminals -->
+    <linearGradient id="portMetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E5EBF4"/>
+      <stop offset="50%" stop-color="#B9C3D3"/>
+      <stop offset="100%" stop-color="#8691A4"/>
+    </linearGradient>
+
+    <!-- Vocal Modulation Outer Silver Blades (Vertical Studio Light) -->
+    <linearGradient id="bladeSilverV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EFF3F9"/>
+      <stop offset="48%" stop-color="#CED6E4"/>
+      <stop offset="100%" stop-color="#99A4B7"/>
+    </linearGradient>
+
+    <!-- Vocal Modulation Inner Bright Ivory-Silver Blades (Vertical Studio Light) -->
+    <linearGradient id="bladeBrightV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#E4EAF3"/>
+      <stop offset="100%" stop-color="#B5C0D2"/>
+    </linearGradient>
+
+    <!-- Smooth Satin Cylindrical Horizontal Sheen for Metallic Blades -->
+    <linearGradient id="bladeSheenH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0D111A" stop-opacity="0.18"/>
+      <stop offset="28%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="52%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="85%" stop-color="#0D111A" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0D111A" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Hero Signal-Orange / Studio Amber Fundamental Core (Vertical) -->
+    <linearGradient id="coreOrangeV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF9A44"/>
+      <stop offset="35%" stop-color="#FF5F22"/>
+      <stop offset="76%" stop-color="#E63D11"/>
+      <stop offset="100%" stop-color="#BF2606"/>
+    </linearGradient>
+
+    <!-- Smooth Cylindrical Warm Sheen for Core Orange Blade -->
+    <linearGradient id="coreOrangeSheenH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#521000" stop-opacity="0.22"/>
+      <stop offset="30%" stop-color="#FFE4BD" stop-opacity="0.30"/>
+      <stop offset="56%" stop-color="#FF9442" stop-opacity="0.05"/>
+      <stop offset="86%" stop-color="#521000" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#3B0B00" stop-opacity="0.28"/>
+    </linearGradient>
+
+    <!-- Signal Orange Terminal Pins -->
+    <linearGradient id="signalOrange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFA454"/>
+      <stop offset="55%" stop-color="#FF5C24"/>
+      <stop offset="100%" stop-color="#D43008"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 1. Full-Bleed Anodized Obsidian Studio Chassis -->
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#chassisBg)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#topSheen)"/>
+
+  <!-- 2. Machined Outer Bezel Groove & Calibrated Studio Dial Ticks -->
+  <circle cx="512" cy="512" r="448" fill="none" stroke="#000000" stroke-width="3" opacity="0.35"/>
+  <circle cx="512" cy="512" r="446" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.06"/>
+  <circle cx="512" cy="512" r="404" fill="#0A0C12" opacity="0.62"/>
+  <circle cx="512" cy="512" r="404" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.09"/>
+  <g id="dial-ticks">
+    <line x1="157.52" y1="290.49" x2="145.64" y2="283.07" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="182.61" y1="254.65" x2="171.58" y2="246.03" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="211.32" y1="221.63" x2="201.25" y2="211.91" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="243.31" y1="191.79" x2="234.32" y2="181.07" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="278.26" y1="165.46" x2="270.43" y2="153.86" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="315.76" y1="142.93" x2="309.19" y2="130.57" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="355.41" y1="124.44" x2="350.17" y2="111.46" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="396.78" y1="110.19" x2="392.92" y2="96.73" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="439.42" y1="100.35" x2="436.98" y2="86.56" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="482.84" y1="95.02" x2="481.87" y2="81.05" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="526.59" y1="94.25" x2="527.08" y2="80.26" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="570.17" y1="98.07" x2="572.12" y2="84.20" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="613.12" y1="106.42" x2="616.51" y2="92.83" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="654.96" y1="119.21" x2="659.75" y2="106.05" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="695.24" y1="136.30" x2="701.38" y2="123.72" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="733.51" y1="157.52" x2="740.93" y2="145.64" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="769.35" y1="182.61" x2="777.97" y2="171.58" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="802.37" y1="211.32" x2="812.09" y2="201.25" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="832.21" y1="243.31" x2="842.93" y2="234.32" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="858.54" y1="278.26" x2="870.14" y2="270.43" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="866.48" y1="733.51" x2="878.36" y2="740.93" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="841.39" y1="769.35" x2="852.42" y2="777.97" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="812.68" y1="802.37" x2="822.75" y2="812.09" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="780.69" y1="832.21" x2="789.68" y2="842.93" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="745.74" y1="858.54" x2="753.57" y2="870.14" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="708.24" y1="881.07" x2="714.81" y2="893.43" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="668.59" y1="899.56" x2="673.83" y2="912.54" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="627.22" y1="913.81" x2="631.08" y2="927.27" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="584.58" y1="923.65" x2="587.02" y2="937.44" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="541.16" y1="928.98" x2="542.13" y2="942.95" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="497.41" y1="929.75" x2="496.92" y2="943.74" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="453.83" y1="925.93" x2="451.88" y2="939.80" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="410.88" y1="917.58" x2="407.49" y2="931.17" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="369.04" y1="904.79" x2="364.25" y2="917.95" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="328.76" y1="887.70" x2="322.62" y2="900.28" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="290.49" y1="866.48" x2="283.07" y2="878.36" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="254.65" y1="841.39" x2="246.03" y2="852.42" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="221.63" y1="812.68" x2="211.91" y2="822.75" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="191.79" y1="780.69" x2="181.07" y2="789.68" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+    <line x1="165.46" y1="745.74" x2="153.86" y2="753.57" stroke="#D8E0EE" stroke-width="2.2" stroke-linecap="round" opacity="0.13"/>
+  </g>
+
+  <!-- 3. Recessed Acoustic Chamber Cavity (R2 = 256) + Lathe Micro-Grooves -->
+  <circle cx="512" cy="512" r="306" fill="url(#cavityWell)"/>
+  <circle cx="512" cy="512" r="306" fill="none" stroke="#000000" stroke-width="6" opacity="0.68"/>
+  <circle cx="512" cy="512" r="303" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.10"/>
+  <g id="chamber-grooves">
+    <circle cx="512" cy="512" r="84" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="102" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="120" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="138" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="156" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="174" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="192" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="210" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="228" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+    <circle cx="512" cy="512" r="246" fill="none" stroke="#E2E8F4" stroke-width="1.25" opacity="0.025"/>
+  </g>
+
+  <!-- 4. Warm Acoustic Ambient Glow Reflecting off the Dark Chamber Floor -->
+  <circle cx="512" cy="512" r="286" fill="url(#orangeAmbient)"/>
+
+  <!-- 5. Secondary Inner Harmonic Resonance Arcs (R = 256..290) -->
+  <g id="inner-resonance">
+    <path d="M 296.488 323.952 A 290.000 290.000 0 0 1 727.512 323.952 L 691.433 335.408 A 256.000 256.000 0 0 0 332.567 335.408 Z" fill="#000000" opacity="0.52"/>
+    <path d="M 727.512 712.048 A 290.000 290.000 0 0 1 296.488 712.048 L 332.567 700.592 A 256.000 256.000 0 0 0 691.433 700.592 Z" fill="#000000" opacity="0.52"/>
+    <path d="M 296.488 317.952 A 290.000 290.000 0 0 1 727.512 317.952 L 691.433 329.408 A 256.000 256.000 0 0 0 332.567 329.408 Z" fill="url(#innerArcMetal)"/>
+    <path d="M 727.512 706.048 A 290.000 290.000 0 0 1 296.488 706.048 L 332.567 694.592 A 256.000 256.000 0 0 0 691.433 694.592 Z" fill="url(#innerArcMetal)"/>
+    <path d="M 301.641 312.377 A 290.000 290.000 0 0 1 722.359 312.377 L 718.732 315.819 A 285.000 285.000 0 0 0 305.268 315.819 Z" fill="#FFFFFF" opacity="0.24"/>
+    <path d="M 692.959 699.388 A 260.500 260.500 0 0 1 331.041 699.388 L 334.167 696.151 A 256.000 256.000 0 0 0 689.833 696.151 Z" fill="#FFFFFF" opacity="0.16"/>
+  </g>
+
+  <!-- 6. Main Machined Titanium Acoustic Waveguide Arches (R = 324..384) -->
+  <g id="outer-waveguides">
+    <path d="M 166.863 353.665 A 384.000 384.000 0 0 1 857.137 353.665 L 791.168 357.558 A 324.000 324.000 0 0 0 232.832 357.558 Z" fill="#000000" opacity="0.58"/>
+    <path d="M 857.137 690.335 A 384.000 384.000 0 0 1 166.863 690.335 L 232.832 686.442 A 324.000 324.000 0 0 0 791.168 686.442 Z" fill="#000000" opacity="0.58"/>
+    <path d="M 166.863 343.665 A 384.000 384.000 0 0 1 857.137 343.665 L 791.168 347.558 A 324.000 324.000 0 0 0 232.832 347.558 Z" fill="url(#chamberSilver)"/>
+    <path d="M 857.137 680.335 A 384.000 384.000 0 0 1 166.863 680.335 L 232.832 676.442 A 324.000 324.000 0 0 0 791.168 676.442 Z" fill="url(#chamberSilver)"/>
+    <path d="M 171.388 334.689 A 384.000 384.000 0 0 1 852.612 334.689 L 846.403 337.921 A 377.000 377.000 0 0 0 177.597 337.921 Z" fill="#FFFFFF" opacity="0.46"/>
+    <path d="M 794.865 681.963 A 330.000 330.000 0 0 1 229.135 681.963 L 234.278 678.872 A 324.000 324.000 0 0 0 789.722 678.872 Z" fill="#FFFFFF" opacity="0.28"/>
+  </g>
+
+  <!-- 7. Left & Right Machined Audio Terminal Ports -->
+  <g id="terminal-ports">
+    <!-- left audio terminal -->
+    <circle cx="176" cy="520" r="50" fill="#000000" opacity="0.48"/>
+    <circle cx="176" cy="512" r="36" fill="#090B10"/>
+    <path d="M 128.000 512.000 A 48 48 0 1 0 224.000 512.000 A 48 48 0 1 0 128.000 512.000 Z M 148.000 512.000 A 28 28 0 1 1 204.000 512.000 A 28 28 0 1 1 148.000 512.000 Z" fill="url(#portMetal)" fill-rule="evenodd"/>
+    <circle cx="176" cy="512" r="47" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.22"/>
+    <circle cx="176" cy="512" r="28" fill="none" stroke="#000000" stroke-width="2.5" opacity="0.55"/>
+    <circle cx="176" cy="512" r="24" fill="url(#pinGlow)" opacity="0.58"/>
+    <circle cx="176" cy="512" r="14" fill="url(#signalOrange)"/>
+    <circle cx="176" cy="508" r="4.5" fill="#FFE0C4" opacity="0.62"/>
+    <!-- right audio terminal -->
+    <circle cx="848" cy="520" r="50" fill="#000000" opacity="0.48"/>
+    <circle cx="848" cy="512" r="36" fill="#090B10"/>
+    <path d="M 800.000 512.000 A 48 48 0 1 0 896.000 512.000 A 48 48 0 1 0 800.000 512.000 Z M 820.000 512.000 A 28 28 0 1 1 876.000 512.000 A 28 28 0 1 1 820.000 512.000 Z" fill="url(#portMetal)" fill-rule="evenodd"/>
+    <circle cx="848" cy="512" r="47" fill="none" stroke="#FFFFFF" stroke-width="1.5" opacity="0.22"/>
+    <circle cx="848" cy="512" r="28" fill="none" stroke="#000000" stroke-width="2.5" opacity="0.55"/>
+    <circle cx="848" cy="512" r="24" fill="url(#pinGlow)" opacity="0.58"/>
+    <circle cx="848" cy="512" r="14" fill="url(#signalOrange)"/>
+    <circle cx="848" cy="508" r="4.5" fill="#FFE0C4" opacity="0.62"/>
+  </g>
+
+  <!-- 8. 5-Band Sculpted Vocal Modulation Transducer -->
+  <g id="vocal-bands">
+    <rect x="311.0" y="443.0" width="50.0" height="160.0" rx="25.0" ry="25.0" fill="#000000" opacity="0.46"/>
+    <rect x="311.0" y="432.0" width="50.0" height="160.0" rx="25.0" ry="25.0" fill="url(#bladeSilverV)"/>
+    <rect x="311.0" y="432.0" width="50.0" height="160.0" rx="25.0" ry="25.0" fill="url(#bladeSheenH)"/>
+    <rect x="312.0" y="433.0" width="48.0" height="158.0" rx="24.0" ry="24.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" opacity="0.22"/>
+    <rect x="398.0" y="395.0" width="52.0" height="256.0" rx="26.0" ry="26.0" fill="#000000" opacity="0.50"/>
+    <rect x="398.0" y="384.0" width="52.0" height="256.0" rx="26.0" ry="26.0" fill="url(#bladeBrightV)"/>
+    <rect x="398.0" y="384.0" width="52.0" height="256.0" rx="26.0" ry="26.0" fill="url(#bladeSheenH)"/>
+    <rect x="399.0" y="385.0" width="50.0" height="254.0" rx="25.0" ry="25.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" opacity="0.28"/>
+    <rect x="483.0" y="331.0" width="58.0" height="384.0" rx="29.0" ry="29.0" fill="#000000" opacity="0.58"/>
+    <rect x="483.0" y="320.0" width="58.0" height="384.0" rx="29.0" ry="29.0" fill="url(#coreOrangeV)"/>
+    <rect x="483.0" y="320.0" width="58.0" height="384.0" rx="29.0" ry="29.0" fill="url(#coreOrangeSheenH)"/>
+    <rect x="484.0" y="321.0" width="56.0" height="382.0" rx="28.0" ry="28.0" fill="none" stroke="#FFD8B5" stroke-width="1.8" opacity="0.34"/>
+    <rect x="574.0" y="363.0" width="52.0" height="320.0" rx="26.0" ry="26.0" fill="#000000" opacity="0.50"/>
+    <rect x="574.0" y="352.0" width="52.0" height="320.0" rx="26.0" ry="26.0" fill="url(#bladeBrightV)"/>
+    <rect x="574.0" y="352.0" width="52.0" height="320.0" rx="26.0" ry="26.0" fill="url(#bladeSheenH)"/>
+    <rect x="575.0" y="353.0" width="50.0" height="318.0" rx="25.0" ry="25.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" opacity="0.28"/>
+    <rect x="663.0" y="427.0" width="50.0" height="192.0" rx="25.0" ry="25.0" fill="#000000" opacity="0.46"/>
+    <rect x="663.0" y="416.0" width="50.0" height="192.0" rx="25.0" ry="25.0" fill="url(#bladeSilverV)"/>
+    <rect x="663.0" y="416.0" width="50.0" height="192.0" rx="25.0" ry="25.0" fill="url(#bladeSheenH)"/>
+    <rect x="664.0" y="417.0" width="48.0" height="190.0" rx="24.0" ry="24.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" opacity="0.22"/>
+  </g>
+</svg>
