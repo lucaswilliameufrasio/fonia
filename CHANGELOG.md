@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.0-alpha.8
 
 - feat: adicionar nova logo e ícone do aplicativo para macOS
 
