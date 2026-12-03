@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.0-alpha.9
 
 - fix: substituir o popover do menu por um painel nativo clicável e sem moldura dupla
 - fix: serializar o observador de processos de áudio para evitar travamentos e encerramentos inesperados
