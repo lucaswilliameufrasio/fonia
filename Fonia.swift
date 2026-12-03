@@ -1,19 +1,45 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 
 @main
-struct Fonia: App {
-    @StateObject private var mixer: Mixer
-    @StateObject private var voice: Voice
-    @StateObject private var board: Soundboard
-    init() {
-        let mixer = Mixer()
-        let voice = Voice()
-        let board = Soundboard()
-        _mixer = StateObject(wrappedValue: mixer)
-        _voice = StateObject(wrappedValue: voice)
-        _board = StateObject(wrappedValue: board)
+enum Fonia {
+    @MainActor
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = FoniaDelegate()
+        application.delegate = delegate
+        application.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) {
+            application.run()
+        }
+    }
+}
+
+private final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+private final class FoniaDelegate: NSObject, NSApplicationDelegate {
+    private let mixer = Mixer()
+    private let voice = Voice()
+    private let board = Soundboard()
+    private var statusItem: NSStatusItem?
+    private var menuPanel: MenuPanel?
+    private var menuHosting: NSHostingView<FoniaMenuView>?
+    private var menuAnchorTop: CGFloat = 0
+    private var menuAnchorButtonFrame: NSRect = .zero
+    private var dismissGlobalMonitor: Any?
+    private var dismissLocalMonitor: Any?
+    private var voiceWindow: NSWindow?
+    private var soundsWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         board.playRequest = { [weak voice] url, volume in
             voice?.playSound(url, volume: volume)
         }
@@ -24,44 +50,360 @@ struct Fonia: App {
             mixer?.setVoiceOpen(open)
         }
         voice.onBindingsChanged = { [weak voice, weak board] in
-            guard let voice, let board else { return }
+            guard let voice, let board else {
+                return
+            }
             registerHotkeys(voice: voice, board: board)
         }
         board.onBindingsChanged = { [weak voice, weak board] in
-            guard let voice, let board else { return }
+            guard let voice, let board else {
+                return
+            }
             registerHotkeys(voice: voice, board: board)
         }
         board.reload()
-        FoniaObserve {
-            mixer.refresh()
-            voice.refresh()
+        FoniaObserve { [weak mixer, weak voice] in
+            Task { @MainActor in
+                mixer?.refresh()
+                voice?.refresh()
+            }
         }
         registerHotkeys(voice: voice, board: board)
+        installMainMenu()
+        installStatusItem()
     }
 
-    var body: some Scene {
-        MenuBarExtra {
-            menu
-        } label: {
-            Image(systemName: voice.menuSymbol)
-        }.menuBarExtraStyle(.window)
-        Window("Modificador de voz", id: "voice") {
-            ScrollView {
-                VoicePanel(voice: voice)
-                    .padding(20)
-                    .frame(maxWidth: 420)
+    func applicationWillTerminate(_ notification: Notification) {
+        removeDismissMonitors()
+        FoniaIgnore()
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Fonia")
+        let settingsItem = NSMenuItem(title: "Ajustes…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Encerrar Fonia", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(quitItem)
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Janela")
+        windowMenu.addItem(NSMenuItem(title: "Fechar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(toggleMenuPanel(_:))
+            button.toolTip = "Fonia"
+        }
+        statusItem = item
+        updateStatusSymbol()
+
+        voice.$state
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.updateStatusSymbol()
+                    self?.resizeMenuPanelIfVisible()
+                }
             }
-            .frame(minWidth: 380, minHeight: 420)
-        }.defaultSize(width: 420, height: 640)
-        Window("Painel de sons", id: "sounds") {
-            SoundboardPanel(board: board, voice: voice)
-        }.defaultSize(width: 560, height: 420)
-        Settings {
-            FoniaSettings(voice: voice, mixer: mixer)
-        }.windowResizability(.contentSize)
+            .store(in: &cancellables)
+
+        voice.$transmitting
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.updateStatusSymbol()
+                }
+            }
+            .store(in: &cancellables)
+
+        mixer.objectWillChange
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    self?.resizeMenuPanelIfVisible()
+                }
+            }
+            .store(in: &cancellables)
     }
 
-    private var menu: some View {
+    private func updateStatusSymbol() {
+        guard let button = statusItem?.button else {
+            return
+        }
+        let image = NSImage(systemSymbolName: voice.menuSymbol, accessibilityDescription: "Fonia")
+        image?.isTemplate = true
+        button.image = image
+    }
+
+    private func ensureMenuPanel() -> MenuPanel {
+        if let existing = menuPanel {
+            return existing
+        }
+        let rootView = FoniaMenuView(
+            mixer: mixer,
+            voice: voice,
+            onOpenVoice: { [weak self] in self?.openVoiceWindow() },
+            onOpenSounds: { [weak self] in self?.openSoundsWindow() },
+            onOpenSettings: { [weak self] in self?.openSettingsWindow() },
+            onQuit: { NSApplication.shared.terminate(nil) }
+        )
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+
+        let effect = NSVisualEffectView()
+        effect.material = .popover
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 14
+        effect.layer?.cornerCurve = .continuous
+        effect.layer?.masksToBounds = true
+        effect.addSubview(hosting)
+
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: effect.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+        ])
+
+        let panel = MenuPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 240),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.transient, .moveToActiveSpace, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        panel.contentView = effect
+
+        menuHosting = hosting
+        menuPanel = panel
+        return panel
+    }
+
+    @objc private func toggleMenuPanel(_ sender: AnyObject?) {
+        if let panel = menuPanel, panel.isVisible {
+            closeMenuPanel()
+            return
+        }
+        openMenuPanel()
+    }
+
+    private func openMenuPanel() {
+        guard let button = statusItem?.button, let buttonWindow = button.window else {
+            return
+        }
+        mixer.refresh()
+        voice.refresh()
+        let panel = ensureMenuPanel()
+        let buttonInWindow = button.convert(button.bounds, to: nil)
+        let buttonScreen = buttonWindow.convertToScreen(buttonInWindow)
+        menuAnchorButtonFrame = buttonScreen
+        menuAnchorTop = buttonScreen.minY - 6
+        positionMenuPanel(panel)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        installDismissMonitors()
+    }
+
+    private func closeMenuPanel() {
+        removeDismissMonitors()
+        menuPanel?.orderOut(nil)
+    }
+
+    private func resizeMenuPanelIfVisible() {
+        guard let panel = menuPanel, panel.isVisible else {
+            return
+        }
+        positionMenuPanel(panel)
+    }
+
+    private func positionMenuPanel(_ panel: MenuPanel) {
+        guard let hosting = menuHosting else {
+            return
+        }
+        hosting.layoutSubtreeIfNeeded()
+        let fit = hosting.fittingSize
+        let width = max(360, ceil(fit.width))
+        let height = max(120, ceil(fit.height))
+
+        let screen = screenFor(rect: menuAnchorButtonFrame) ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let margin: CGFloat = 8
+        let preferredX = round(menuAnchorButtonFrame.midX - width / 2)
+        let minX = visible.minX + margin
+        let maxX = max(minX, visible.maxX - width - margin)
+        let clampedX = min(max(preferredX, minX), maxX)
+        let topY = min(menuAnchorTop, visible.maxY - margin)
+        let originY = max(visible.minY + margin, topY - height)
+        let finalHeight = min(height, max(120, topY - originY))
+
+        let frame = NSRect(x: clampedX, y: originY, width: width, height: finalHeight)
+        if panel.frame != frame {
+            panel.setFrame(frame, display: true)
+        }
+    }
+
+    private func screenFor(rect: NSRect) -> NSScreen? {
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        for screen in NSScreen.screens {
+            if screen.frame.contains(center) {
+                return screen
+            }
+        }
+        for screen in NSScreen.screens {
+            if screen.frame.intersects(rect) {
+                return screen
+            }
+        }
+        return nil
+    }
+
+    private func installDismissMonitors() {
+        removeDismissMonitors()
+        dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                self?.closeMenuPanel()
+            }
+        }
+        dismissLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let panel = self.menuPanel, panel.isVisible else {
+                return event
+            }
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    self.closeMenuPanel()
+                    return nil
+                }
+                return event
+            }
+            if let window = event.window {
+                if window === panel {
+                    return event
+                }
+                if window === self.statusItem?.button?.window {
+                    return event
+                }
+                if window.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+                    return event
+                }
+            }
+            self.closeMenuPanel()
+            return event
+        }
+    }
+
+    private func removeDismissMonitors() {
+        if let monitor = dismissGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dismissGlobalMonitor = nil
+        }
+        if let monitor = dismissLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dismissLocalMonitor = nil
+        }
+    }
+
+    private func openVoiceWindow() {
+        closeMenuPanel()
+        if let existing = voiceWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        let root = ScrollView {
+            VoicePanel(voice: voice)
+                .padding(20)
+                .frame(maxWidth: 420)
+        }
+        .frame(minWidth: 380, minHeight: 420)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Modificador de voz"
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: root)
+        window.center()
+        voiceWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func openSoundsWindow() {
+        closeMenuPanel()
+        if let existing = soundsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        let root = SoundboardPanel(board: board, voice: voice)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Painel de sons"
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: root)
+        window.center()
+        soundsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openSettingsWindow() {
+        closeMenuPanel()
+        if let existing = settingsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        let hosting = NSHostingController(rootView: FoniaSettings(voice: voice, mixer: mixer))
+        hosting.sizingOptions = .preferredContentSize
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 520),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Ajustes do Fonia"
+        window.isReleasedWhenClosed = false
+        window.contentViewController = hosting
+        window.center()
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct FoniaMenuView: View {
+    @ObservedObject var mixer: Mixer
+    @ObservedObject var voice: Voice
+    var onOpenVoice: () -> Void
+    var onOpenSounds: () -> Void
+    var onOpenSettings: () -> Void
+    var onQuit: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Saída do Mac").font(.headline)
             if mixer.master >= 0 {
@@ -90,20 +432,25 @@ struct Fonia: App {
                 Button("Dispensar") { mixer.message = "" }
             }
             Divider()
-            VoiceButton(voice: voice)
+            VoiceButton(voice: voice, action: onOpenVoice)
             HStack {
-                SoundboardButton()
+                SoundboardButton(action: onOpenSounds)
                 Spacer()
-                SettingsLink { Image(systemName: "gearshape") }
+                Button { onOpenSettings() } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Ajustes do Fonia").help("Ajustes do Fonia")
                     .keyboardShortcut(",", modifiers: .command)
-                Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: "power") }
+                Button { onQuit() } label: { Image(systemName: "power") }
                     .accessibilityLabel("Encerrar Fonia").help("Encerrar Fonia")
             }
         }
         .padding(16)
         .frame(width: 360)
         .fixedSize(horizontal: false, vertical: true)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
     }
 
     private var sourceRows: some View {
@@ -171,13 +518,12 @@ private func registerHotkeys(voice: Voice, board: Soundboard) {
 }
 
 struct VoiceButton: View {
-    @Environment(\.openWindow) private var openWindow
     @ObservedObject var voice: Voice
+    var action: () -> Void
 
     var body: some View {
         Button {
-            NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "voice")
+            action()
         } label: {
             Label(voice.state == .running ? "Modificador de voz · microfone ativo" : "Modificador de voz", systemImage: "waveform")
                 .frame(maxWidth: .infinity, alignment: .leading)

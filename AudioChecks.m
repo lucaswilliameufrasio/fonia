@@ -92,6 +92,16 @@ int main(void) {
         assert(!FoniaOwnAggregate(@"BlackHole 2ch"));
         assert(FoniaOwnTap(@"Fonia"));
         assert(!FoniaOwnTap(@"Fonia • reprodução"));
+        FoniaObserve(^{});
+        dispatch_group_t group = dispatch_group_create();
+        dispatch_queue_t concurrent = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+        for (int index = 0; index < 16; index++) {
+            dispatch_group_async(group, concurrent, ^{
+                audioChanged(0, 0, NULL, NULL);
+            });
+        }
+        dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+        FoniaIgnore();
     }
     return 0;
 }

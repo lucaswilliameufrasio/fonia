@@ -182,19 +182,43 @@ void FoniaRecover(void) {
 }
 static void (^audioEvent)(void);
 static _Atomic int refreshQueued;
+static _Atomic int watchQueued;
+static _Atomic BOOL observingAudio;
 static NSMutableSet<NSNumber *> *watchedProcesses;
-static void watchProcesses(void);
+static void watchProcessesLocked(void);
+static dispatch_queue_t audioWatchQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = dispatch_queue_create("com.github.lucaswilliameufrasio.fonia.audio-watch", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
 static OSStatus audioChanged(AudioObjectID object, UInt32 count, const AudioObjectPropertyAddress *addresses, void *context) {
     (void)object;
     (void)count;
     (void)addresses;
     (void)context;
-    watchProcesses();
+    if (!atomic_load(&observingAudio)) {
+        return noErr;
+    }
+    if (!atomic_exchange(&watchQueued, 1)) {
+        dispatch_async(audioWatchQueue(), ^{
+            atomic_store(&watchQueued, 0);
+            if (!atomic_load(&observingAudio)) {
+                return;
+            }
+            watchProcessesLocked();
+        });
+    }
     if (!audioEvent || atomic_exchange(&refreshQueued, 1)) {
         return noErr;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         atomic_store(&refreshQueued, 0);
+        if (!atomic_load(&observingAudio)) {
+            return;
+        }
         void (^handler)(void) = audioEvent;
         if (handler) {
             handler();
@@ -210,7 +234,7 @@ static void observeProperty(AudioObjectID object, AudioObjectPropertySelector se
         AudioObjectRemovePropertyListener(object, &address, audioChanged, NULL);
     }
 }
-static void watchProcesses(void) {
+static void watchProcessesLocked(void) {
     if (!watchedProcesses) {
         watchedProcesses = [NSMutableSet set];
     }
@@ -223,7 +247,8 @@ static void watchProcesses(void) {
         observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, YES);
         [watchedProcesses addObject:process];
     }
-    for (NSNumber *process in watchedProcesses.copy) {
+    NSArray<NSNumber *> *stale = [watchedProcesses allObjects];
+    for (NSNumber *process in stale) {
         if ([alive containsObject:process]) {
             continue;
         }
@@ -232,23 +257,29 @@ static void watchProcesses(void) {
     }
 }
 void FoniaObserve(void (^handler)(void)) {
-    audioEvent = [handler copy];
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, YES);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, YES);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, YES);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, YES);
-    watchProcesses();
+    dispatch_sync(audioWatchQueue(), ^{
+        audioEvent = [handler copy];
+        atomic_store(&observingAudio, YES);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, YES);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, YES);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, YES);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, YES);
+        watchProcessesLocked();
+    });
 }
 void FoniaIgnore(void) {
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, NO);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, NO);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, NO);
-    observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, NO);
-    for (NSNumber *process in watchedProcesses) {
-        observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, NO);
-    }
-    [watchedProcesses removeAllObjects];
-    audioEvent = nil;
+    atomic_store(&observingAudio, NO);
+    dispatch_sync(audioWatchQueue(), ^{
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDevices, NO);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, NO);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice, NO);
+        observeProperty(kAudioObjectSystemObject, kAudioHardwarePropertyProcessObjectList, NO);
+        for (NSNumber *process in [watchedProcesses allObjects]) {
+            observeProperty(process.unsignedIntValue, kAudioProcessPropertyIsRunningOutput, NO);
+        }
+        [watchedProcesses removeAllObjects];
+        audioEvent = nil;
+    });
 }
 
 // The aggregate's physical input streams precede the appended stereo tap.

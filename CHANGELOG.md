@@ -1,3 +1,8 @@
+## Unreleased
+
+- fix: substituir o popover do menu por um painel nativo clicável e sem moldura dupla
+- fix: serializar o observador de processos de áudio para evitar travamentos e encerramentos inesperados
+
 ## v0.1.0-alpha.8
 
 - feat: adicionar nova logo e ícone do aplicativo para macOS

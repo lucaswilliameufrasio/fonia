@@ -193,11 +193,10 @@ final class Soundboard: ObservableObject {
 }
 
 struct SoundboardButton: View {
-    @Environment(\.openWindow) private var openWindow
+    var action: () -> Void
     var body: some View {
         Button("Painel de sons", systemImage: "square.grid.2x2") {
-            NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "sounds")
+            action()
         }
     }
 }

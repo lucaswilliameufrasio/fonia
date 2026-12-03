@@ -93,7 +93,10 @@ final class Mixer: ObservableObject {
 
     func refresh() {
         let defaultDevice = FoniaOutput()
-        endpoints = currentOutputs()
+        let nextEndpoints = currentOutputs()
+        if endpoints != nextEndpoints {
+            endpoints = nextEndpoints
+        }
         var groups = [String: Source]()
         for object in FoniaProcesses() {
             let pid = FoniaPID(object.uint32Value)
@@ -139,9 +142,18 @@ final class Mixer: ObservableObject {
             }
         }
         output = defaultDevice
-        outputName = FoniaOutputName(defaultDevice)
-        master = FoniaVolume(defaultDevice)
-        sources = groups.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let nextOutputName = FoniaOutputName(defaultDevice)
+        if outputName != nextOutputName {
+            outputName = nextOutputName
+        }
+        let nextMaster = FoniaVolume(defaultDevice)
+        if master != nextMaster {
+            master = nextMaster
+        }
+        let nextSources = groups.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if sources != nextSources {
+            sources = nextSources
+        }
     }
 
     func setMaster(_ value: Float) {
