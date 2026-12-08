@@ -1,4 +1,4 @@
-## Unreleased
+## v0.1.0-alpha.10
 
 - fix: avisar e pedir Acesso de Acessibilidade para o push-to-talk só com modificadores
 - fix: avisar quando o macOS recusa um atalho
