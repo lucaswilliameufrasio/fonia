@@ -12,6 +12,7 @@ final class CallMix {
     var voiceVolume: Float = 1
     var monitorVolume: Float = 0.7
     var transmitting = true
+    private(set) var pitchOffset: Float = 0
 
     private var callEngine: AVAudioEngine?
     private var monitorEngine: AVAudioEngine?
@@ -25,7 +26,7 @@ final class CallMix {
     private var soundVolumes: [URL: Float] = [:]
     private var observer: NSObjectProtocol?
 
-    func start(microphoneID: String?, destination: UInt32, monitor: UInt32?, preset: VoicePreset) throws {
+    func start(microphoneID: String?, destination: UInt32, monitor: UInt32?, preset: VoicePreset, pitchOffset: Float = 0, gateThreshold: Float = 0.02) throws {
         let resume = activeSounds.compactMap { url in soundVolumes[url].map { (url, $0) } }
         teardown()
         let audio = AVAudioEngine()
@@ -38,8 +39,11 @@ final class CallMix {
         audio.attach(limiter)
         audio.attach(microphone.player)
         effects.connect(in: audio, source: microphone.player, format: microphone.format, destination: bus)
-        effects.apply(preset)
         audio.connect(bus, to: limiter, format: microphone.format)
+        let limits = gateLimits(threshold: gateThreshold)
+        microphone.setGate(open: limits.open, close: limits.close)
+        self.pitchOffset = pitchOffset
+        effects.apply(preset, pitchOffset: pitchOffset)
         audio.connect(limiter, to: audio.mainMixerNode, format: microphone.format)
         try audio.start()
         microphone.player.play()
@@ -71,9 +75,15 @@ final class CallMix {
         teardown()
     }
 
-    func apply(_ preset: VoicePreset) {
-        effects.apply(preset)
+    func apply(_ preset: VoicePreset, pitchOffset: Float) {
+        self.pitchOffset = pitchOffset
+        effects.apply(preset, pitchOffset: pitchOffset)
         applyVoiceVolume()
+    }
+
+    func setGate(threshold: Float) {
+        let limits = gateLimits(threshold: threshold)
+        microphone?.setGate(open: limits.open, close: limits.close)
     }
 
     func applyVoiceVolume() {

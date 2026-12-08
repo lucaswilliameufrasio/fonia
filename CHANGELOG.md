@@ -1,3 +1,17 @@
+## Unreleased
+
+- fix: avisar e pedir Acesso de Acessibilidade para o push-to-talk só com modificadores
+- fix: avisar quando o macOS recusa um atalho
+- fix: não abaixar o app da chamada enquanto você fala
+- fix: substituir ou manter os dois quando o som importado já existe
+- fix: agrupar helpers de Chrome, Discord e Electron no aplicativo dono
+- fix: posicionar o painel do menu na tela do ícone, inclusive com outro monitor
+- melhoria: ZIP universal e instalação da atualização conferida pelo SHA-256
+- melhoria: excluir aplicativos do ducking, tom contínuo e corte de ruído
+- melhoria: renomear sons, trocar a rota da voz sem desligar e testar no destino da chamada
+- melhoria: mostrar aplicativos recentes e explicar saída sem volume geral
+- feat: perfis, solo, atalho para abrir o mixer e grupos de sons
+
 ## v0.1.0-alpha.9
 
 - fix: substituir o popover do menu por um painel nativo clicável e sem moldura dupla

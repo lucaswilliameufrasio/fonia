@@ -5,7 +5,10 @@ cd "${0:A:h}/.."
 : "${NOTARY_PROFILE:?Defina NOTARY_PROFILE com o nome de um perfil notarytool do Chaveiro}"
 [[ "$SIGN_IDENTITY" == "Developer ID Application: "* ]] || { print -u2 'Identidade de distribuição esperada.'; exit 1; }
 /usr/bin/security find-identity -v -p codesigning | /usr/bin/grep -Fq "\"$SIGN_IDENTITY\"" || { print -u2 'Identidade de distribuição não disponível no Chaveiro.'; exit 1; }
-make check
+if [[ "${FONIA_SKIP_REBUILD:-}" != 1 ]]; then
+  make check-offline
+  make universal
+fi
 stage=$(mktemp -d "$PWD/build/release.XXXXXXXX")
 app="$stage/Fonia.app"
 ditto build/Fonia.app "$app"
@@ -19,3 +22,4 @@ xcrun stapler validate "$app"
 spctl --assess --type execute -vv "$app"
 ditto -c -k --keepParent "$app" "$stage/Fonia-macOS.zip"
 shasum -a 256 "$stage/Fonia-macOS.zip"
+print -r -- "$stage/Fonia-macOS.zip" > build/notarized-zip-path

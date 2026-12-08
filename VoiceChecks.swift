@@ -4,7 +4,7 @@ import Foundation
 @main
 struct VoiceChecks {
     // Render the production graph without opening a microphone or speaker.
-    static func measure(_ preset: VoicePreset, tone: Double) throws -> (frequency: Double, rms: Double) {
+    static func measure(_ preset: VoicePreset, tone: Double, offset: Float = 0) throws -> (frequency: Double, rms: Double) {
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
         let chain = VoiceEffects()
@@ -12,7 +12,7 @@ struct VoiceChecks {
         let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
         engine.attach(player)
         chain.connect(in: engine, source: player, format: format)
-        chain.apply(preset)
+        chain.apply(preset, pitchOffset: offset)
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
         let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000)!
         samples.frameLength = samples.frameCapacity
@@ -51,6 +51,10 @@ struct VoiceChecks {
         }
         let middle = try measure(.radio, tone: 1200)
         let bass = try measure(.radio, tone: 80)
+        precondition(resolvedPitch(preset: .deep, offset: 200) == -300)
+        precondition(resolvedPitch(preset: .natural, offset: 900) == 800)
+        let shifted = try measure(.deep, tone: 440, offset: 200)
+        precondition(abs(shifted.frequency - 370) < 20, "Tom contínuo não deslocou a voz: \(shifted.frequency)")
         precondition(middle.rms > bass.rms * 3)
         let combined = try LimitedMix.peak(voice: 1, sound: 1)
         precondition(combined < 1.05 && combined > 0.2, "Soma da voz com o som passou de 1: \(combined)")

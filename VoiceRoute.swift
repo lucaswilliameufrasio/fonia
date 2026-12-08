@@ -10,8 +10,24 @@ final class MicFeed: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     var onLevel: ((Float, Bool) -> Void)?
     private let queue = DispatchQueue(label: "com.github.lucaswilliameufrasio.fonia.voice")
     private let available = DispatchSemaphore(value: 4)
+    private let gateLock = NSLock()
     private var gate = NoiseGate()
+    private var gateOpen: Float = 0.02
+    private var gateClose: Float = 0.008
     private var lastLevel = DispatchTime.now()
+
+    func setGate(open: Float, close: Float) {
+        gateLock.lock()
+        gateOpen = open
+        gateClose = close
+        gateLock.unlock()
+    }
+
+    private func currentGate() -> (open: Float, close: Float) {
+        gateLock.lock()
+        defer { gateLock.unlock() }
+        return (gateOpen, gateClose)
+    }
 
     func configure(uniqueID: String?) throws {
         let mic: AVCaptureDevice?
@@ -57,7 +73,8 @@ final class MicFeed: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             publish(0, dropped: true)
             return
         }
-        let level = gate.process(samples: samples, count: frames)
+        let limits = currentGate()
+        let level = gate.process(samples: samples, count: frames, threshold: limits.open, close: limits.close)
         publish(level, dropped: false)
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [available] _ in available.signal() }
     }

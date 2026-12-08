@@ -49,17 +49,11 @@ private final class FoniaDelegate: NSObject, NSApplicationDelegate {
         voice.onEngine = { [weak mixer] open in
             mixer?.setVoiceOpen(open)
         }
-        voice.onBindingsChanged = { [weak voice, weak board] in
-            guard let voice, let board else {
-                return
-            }
-            registerHotkeys(voice: voice, board: board)
+        voice.onBindingsChanged = { [weak self] in
+            self?.syncHotkeys()
         }
-        board.onBindingsChanged = { [weak voice, weak board] in
-            guard let voice, let board else {
-                return
-            }
-            registerHotkeys(voice: voice, board: board)
+        board.onBindingsChanged = { [weak self] in
+            self?.syncHotkeys()
         }
         board.reload()
         FoniaObserve { [weak mixer, weak voice] in
@@ -68,9 +62,13 @@ private final class FoniaDelegate: NSObject, NSApplicationDelegate {
                 voice?.refresh()
             }
         }
-        registerHotkeys(voice: voice, board: board)
+        syncHotkeys()
         installMainMenu()
         installStatusItem()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        HotkeyCenter.shared.ensureFlagsMonitor()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -232,27 +230,48 @@ private final class FoniaDelegate: NSObject, NSApplicationDelegate {
         positionMenuPanel(panel)
     }
 
+    private func syncHotkeys() {
+        let rejected = registerHotkeys(voice: voice, board: board) { [weak self] in
+            self?.toggleMenuPanel(nil)
+        }
+        var names: [UInt32: String] = [1: "Mudo", 2: "Push-to-talk", 3: "Mixer"]
+        var index: UInt32 = 10
+        for binding in board.clipBindings {
+            names[index] = binding.url.deletingPathExtension().lastPathComponent
+            index += 1
+        }
+        if rejected.isEmpty {
+            voice.shortcutWarning = ""
+        } else {
+            var own: [String] = []
+            var system: [String] = []
+            for failure in rejected {
+                let label = names[failure.id] ?? "Atalho \(failure.id)"
+                if failure.status == hotkeyClashInApp {
+                    own.append(label)
+                } else {
+                    system.append(label)
+                }
+            }
+            var parts: [String] = []
+            if !own.isEmpty {
+                parts.append("\(own.joined(separator: ", ")) repete um atalho deste app.")
+            }
+            if !system.isEmpty {
+                parts.append("O macOS recusou \(system.joined(separator: ", ")). O atalho pode estar em uso por outro aplicativo.")
+            }
+            voice.shortcutWarning = parts.joined(separator: " ")
+        }
+    }
+
     private func positionMenuPanel(_ panel: MenuPanel) {
         guard let hosting = menuHosting else {
             return
         }
         hosting.layoutSubtreeIfNeeded()
-        let fit = hosting.fittingSize
-        let width = max(360, ceil(fit.width))
-        let height = max(120, ceil(fit.height))
-
-        let screen = screenFor(rect: menuAnchorButtonFrame) ?? NSScreen.main
+        let screen = statusItem?.button?.window?.screen ?? screenFor(rect: menuAnchorButtonFrame) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let margin: CGFloat = 8
-        let preferredX = round(menuAnchorButtonFrame.midX - width / 2)
-        let minX = visible.minX + margin
-        let maxX = max(minX, visible.maxX - width - margin)
-        let clampedX = min(max(preferredX, minX), maxX)
-        let topY = min(menuAnchorTop, visible.maxY - margin)
-        let originY = max(visible.minY + margin, topY - height)
-        let finalHeight = min(height, max(120, topY - originY))
-
-        let frame = NSRect(x: clampedX, y: originY, width: width, height: finalHeight)
+        let frame = menuPanelFrame(button: menuAnchorButtonFrame, content: hosting.fittingSize, visible: visible)
         if panel.frame != frame {
             panel.setFrame(frame, display: true)
         }
@@ -380,7 +399,7 @@ private final class FoniaDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(rootView: FoniaSettings(voice: voice, mixer: mixer))
         hosting.sizingOptions = .preferredContentSize
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 640),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -411,8 +430,9 @@ private struct FoniaMenuView: View {
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(mixer.outputName)
-                    Text("Sem ajuste geral pelo macOS. Use os controles por aplicativo.")
+                    Text("\(mixer.outputName) não declara um volume geral ao macOS. O controle fica no próprio aparelho. Ajuste cada aplicativo abaixo.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Divider()
@@ -420,9 +440,9 @@ private struct FoniaMenuView: View {
             if mixer.ducking {
                 Text("Apps abaixados enquanto você fala.").font(.caption).foregroundStyle(.secondary)
             }
-            if mixer.sources.isEmpty {
+            if mixer.sources.isEmpty && mixer.idleRecents.isEmpty {
                 Text("Nenhum aplicativo tocando agora.").foregroundStyle(.secondary)
-            } else if mixer.sources.count <= 5 {
+            } else if mixer.sources.count + mixer.idleRecents.count <= 5 {
                 sourceRows
             } else {
                 ScrollView { sourceRows }.frame(height: 320)
@@ -456,13 +476,20 @@ private struct FoniaMenuView: View {
     private var sourceRows: some View {
         VStack(spacing: 10) {
             ForEach(mixer.sources) { source in
-                fader(for: source)
+                fader(for: source, idle: false)
+            }
+            if !mixer.idleRecents.isEmpty {
+                Text("Recentes").font(.caption).foregroundStyle(.secondary)
+                ForEach(mixer.idleRecents) { recent in
+                    fader(for: mixer.source(for: recent), idle: true)
+                }
             }
         }
     }
 
-    private func fader(for source: Source) -> some View {
+    private func fader(for source: Source, idle: Bool) -> some View {
         let muted = mixer.levels[source.id] == 0
+        let solo = mixer.soloID == source.id
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
                 if let icon = source.icon {
@@ -478,6 +505,18 @@ private struct FoniaMenuView: View {
                     set: { mixer.setLevel(source, $0) })) { editing in
                     mixer.setEditing(source.id, editing)
                 }
+                Button(solo ? "Solo" : "Solo") { mixer.toggleSolo(source.id) }
+                    .font(.caption.weight(solo ? .bold : .regular))
+                    .foregroundStyle(solo ? Color.accentColor : Color.secondary)
+                    .accessibilityLabel(solo ? "Tirar solo de \(source.name)" : "Solo de \(source.name)")
+            }
+            if idle {
+                Text("Sem áudio agora. O volume fica guardado para a próxima reprodução.").font(.caption2).foregroundStyle(.secondary)
+            }
+            if mixer.callAppID == source.id {
+                Text("App da chamada. Não abaixa enquanto você fala.").font(.caption2).foregroundStyle(.secondary)
+            } else if mixer.duckExclusions.contains(source.id) {
+                Text("Não abaixa enquanto você fala.").font(.caption2).foregroundStyle(.secondary)
             }
             Menu(mixer.routeTitle(for: source)) {
                 Button("Saída do Mac") { mixer.setRoute(source, nil) }
@@ -486,6 +525,13 @@ private struct FoniaMenuView: View {
                         mixer.setRoute(source, endpoint.uid)
                     }
                 }
+                Divider()
+                Button(mixer.callAppID == source.id ? "Deixar de ser o app da chamada" : "Este é o app da chamada") {
+                    mixer.toggleCallApp(source.id)
+                }
+                Button(mixer.duckExclusions.contains(source.id) ? "Voltar a abaixar este app" : "Não abaixar este app") {
+                    mixer.toggleExclusion(source.id)
+                }
             }.controlSize(.small)
             .accessibilityLabel("Saída de \(source.name)")
         }
@@ -493,28 +539,41 @@ private struct FoniaMenuView: View {
 }
 
 @MainActor
-private func registerHotkeys(voice: Voice, board: Soundboard) {
+private func registerHotkeys(voice: Voice, board: Soundboard, openMixer: @escaping () -> Void) -> [RejectedHotkey] {
     var actions: [(id: UInt32, chord: KeyChord, press: () -> Void, release: (() -> Void)?)] = []
-    if !voice.pushToTalk {
-        actions.append((1, voice.muteChord, { [weak voice] in voice?.toggleTransmission() }, nil))
+    var claimed: [KeyChord] = []
+    var rejected: [RejectedHotkey] = []
+    func claim(_ id: UInt32, _ chord: KeyChord, press: @escaping () -> Void, release: (() -> Void)?) {
+        if chord.keyCode == nil {
+            return
+        }
+        for existing in claimed where chordsConflict(existing, chord) {
+            rejected.append(RejectedHotkey(id: id, status: hotkeyClashInApp))
+            return
+        }
+        claimed.append(chord)
+        actions.append((id, chord, press, release))
     }
-    if voice.pushToTalk, voice.talkChord.keyCode != nil {
-        actions.append((
-            2,
-            voice.talkChord,
-            { [weak voice] in voice?.setPushToTalk(true) },
-            { [weak voice] in voice?.setPushToTalk(false) }))
+    if !voice.pushToTalk {
+        claim(1, voice.muteChord, press: { [weak voice] in voice?.toggleTransmission() }, release: nil)
+    }
+    if voice.pushToTalk {
+        claim(2, voice.talkChord, press: { [weak voice] in voice?.setPushToTalk(true) }, release: { [weak voice] in voice?.setPushToTalk(false) })
+    }
+    if voice.mixerChord.keyCode != nil {
+        claim(3, voice.mixerChord, press: openMixer, release: nil)
     }
     var index: UInt32 = 10
     for binding in board.clipBindings {
         let url = binding.url
-        actions.append((index, binding.chord, { [weak board] in board?.play(url) }, nil))
+        claim(index, binding.chord, press: { [weak board] in board?.play(url) }, release: nil)
         index += 1
     }
     let talk = voice.pushToTalk && voice.talkChord.keyCode == nil ? voice.talkChord : nil
-    HotkeyCenter.shared.replace(actions, talk: talk) { [weak voice] held in
+    let system = HotkeyCenter.shared.replace(actions, talk: talk) { [weak voice] held in
         voice?.setPushToTalk(held)
     }
+    return rejected + system
 }
 
 struct VoiceButton: View {
@@ -557,18 +616,18 @@ private struct FoniaSettings: View {
     @State private var signature = currentBuildSignature()
     @State private var updateMessage = ""
     @State private var checkingUpdate = false
-    private enum CaptureTarget { case mute, talk }
+    @State private var installingUpdate = false
+    @State private var offer: RemoteRelease?
+    @State private var profiles: [SessionProfile] = []
+    @State private var profileName = ""
+    @State private var trusted = accessibilityTrusted()
+    private enum CaptureTarget { case mute, talk, mixer }
     @State private var target: CaptureTarget?
 
     var body: some View {
+        ScrollView {
         Form {
             Section("Geral") {
-                Toggle("Lembrar volume por aplicativo", isOn: $mixer.rememberLevels)
-                Toggle("Abaixar outros apps enquanto você fala", isOn: $mixer.duckEnabled)
-                if mixer.duckEnabled {
-                    Slider(value: $mixer.duckAmount, in: 0.1...0.8).accessibilityLabel("Quanto os outros apps abaixam")
-                    Text("O volume dos aplicativos cai para \(Int((mixer.duckAmount * 100).rounded()))% enquanto há voz no microfone.").font(.caption)
-                }
                 Toggle("Iniciar com o Mac", isOn: Binding(
                     get: { status == .enabled || status == .requiresApproval },
                     set: { enabled in
@@ -590,6 +649,32 @@ private struct FoniaSettings: View {
                 }
                 if status == .requiresApproval || !errorMessage.isEmpty {
                     Button("Abrir Itens de Início do macOS") { SMAppService.openSystemSettingsLoginItems() }
+                }
+                Toggle("Lembrar volume por aplicativo", isOn: $mixer.rememberLevels)
+                Toggle("Abaixar outros apps enquanto você fala", isOn: $mixer.duckEnabled)
+                if mixer.duckEnabled {
+                    Slider(value: $mixer.duckAmount, in: 0.1...0.8).accessibilityLabel("Quanto os outros apps abaixam")
+                    Text("O volume dos aplicativos cai para \(Int((mixer.duckAmount * 100).rounded()))% enquanto há voz no microfone. O app da chamada fica de fora.").font(.caption)
+                    Picker("App da chamada", selection: $mixer.callAppID) {
+                        Text("Nenhum").tag("")
+                        ForEach(knownApps) { app in
+                            Text(app.name).tag(app.id)
+                        }
+                    }
+                    if knownApps.isEmpty {
+                        Text("Abra um aplicativo com áudio para escolher quem não abaixa.").font(.caption)
+                    } else {
+                        ForEach(knownApps) { app in
+                            Toggle("Não abaixar \(app.name)", isOn: Binding(
+                                get: { mixer.duckExclusions.contains(app.id) },
+                                set: { enabled in
+                                    if enabled != mixer.duckExclusions.contains(app.id) {
+                                        mixer.toggleExclusion(app.id)
+                                    }
+                                }
+                            ))
+                        }
+                    }
                 }
             }
             Section("Atalhos") {
@@ -623,6 +708,41 @@ private struct FoniaSettings: View {
                     }
                 }
                 Text("Esc cancela a gravação do atalho. O atalho de um som fica no botão direito do painel de sons.").font(.caption)
+                Button(capture.listening && target == .mixer ? "Pressione o atalho…" : "Abrir o mixer: \(chordTitle(voice.mixerChord))") {
+                    target = .mixer
+                    capture.start { chord in
+                        if let chord {
+                            voice.mixerChord = chord
+                        }
+                        target = nil
+                    }
+                }
+                Button("Sem atalho para o mixer") {
+                    voice.mixerChord = KeyChord(keyCode: nil, modifiers: 0, label: "")
+                }
+                if modifierOnlyTalkNeedsTrust(pushToTalk: voice.pushToTalk, chord: voice.talkChord) && !trusted {
+                    Text("Segurar só Control e Option precisa de Acesso de Acessibilidade. Sem isso, o push-to-talk só funciona com o Fonia em foco.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Button("Permitir Acesso de Acessibilidade") { promptForAccessibility() }
+                }
+                if !voice.shortcutWarning.isEmpty {
+                    Text(voice.shortcutWarning).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Section("Perfis") {
+                TextField("Nome do perfil", text: $profileName)
+                Button("Salvar ajustes atuais") { saveProfile() }
+                if profiles.isEmpty {
+                    Text("Um perfil guarda rotas, volumes, voz, tom e quem não abaixa.").font(.caption)
+                }
+                ForEach(profiles) { profile in
+                    HStack {
+                        Text(profile.name)
+                        Spacer()
+                        Button("Aplicar") { apply(profile) }
+                        Button("Apagar") { delete(profile) }
+                    }
+                }
             }
             Section("Microfone para chamadas") { DriverPanel(voice: voice) }
             Section("Atualização") {
@@ -635,29 +755,123 @@ private struct FoniaSettings: View {
                         checkingUpdate = false
                         switch result {
                         case .success(let release):
+                            offer = release
                             if let release {
-                                updateMessage = "Há uma versão mais nova: \(release.tag)."
-                                NSWorkspace.shared.open(release.page)
+                                if preferredArchive(in: release.assets, architecture: currentArchitecture()) != nil {
+                                    updateMessage = "Há uma versão mais nova: \(release.tag)."
+                                } else {
+                                    updateMessage = "Há uma versão mais nova: \(release.tag). O arquivo publicado não serve para este Mac."
+                                    NSWorkspace.shared.open(release.page)
+                                }
                             } else {
                                 updateMessage = "Esta é a versão mais nova publicada."
                             }
                         case .failure(let error):
+                            offer = nil
                             updateMessage = error.localizedDescription
                         }
                     }
                 }.disabled(checkingUpdate)
+                if offer != nil {
+                    Button(installingUpdate ? "Instalando…" : "Baixar e instalar") {
+                        guard let offer else {
+                            return
+                        }
+                        installingUpdate = true
+                        Task {
+                            updateMessage = await UpdateInstaller.install(offer, current: signature)
+                            installingUpdate = false
+                        }
+                    }.disabled(installingUpdate)
+                    Button("Abrir a página da versão") {
+                        if let offer {
+                            NSWorkspace.shared.open(offer.page)
+                        }
+                    }
+                }
                 if !updateMessage.isEmpty {
-                    Text(updateMessage).font(.caption)
+                    Text(updateMessage).font(.caption).fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }.formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        }.formStyle(.grouped).frame(width: 480)
+        }.frame(width: 500, height: 640)
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
             status = SMAppService.mainApp.status
             signature = currentBuildSignature()
+            trusted = accessibilityTrusted()
+            HotkeyCenter.shared.ensureFlagsMonitor()
+            loadProfiles()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status = SMAppService.mainApp.status
+            trusted = accessibilityTrusted()
+            HotkeyCenter.shared.ensureFlagsMonitor()
         }
+    }
+
+    private var knownApps: [RecentSource] {
+        var items = mixer.recents
+        for source in mixer.sources where !items.contains(where: { $0.id == source.id }) {
+            items.append(RecentSource(id: source.id, name: source.name, iconPath: source.icon?.path))
+        }
+        return items
+    }
+
+    private func loadProfiles() {
+        guard let data = UserDefaults.standard.data(forKey: "sessionProfiles"),
+              let decoded = try? JSONDecoder().decode([SessionProfile].self, from: data) else {
+            profiles = []
+            return
+        }
+        profiles = decoded
+    }
+
+    private func storeProfiles() {
+        if let data = try? JSONEncoder().encode(profiles) {
+            UserDefaults.standard.set(data, forKey: "sessionProfiles")
+        }
+    }
+
+    private func saveProfile() {
+        guard let name = trimmedProfileName(profileName) else {
+            errorMessage = "Dê um nome de até 40 caracteres ao perfil."
+            return
+        }
+        errorMessage = ""
+        profiles.append(SessionProfile(
+            id: UUID(),
+            name: name,
+            routes: mixer.routes,
+            levels: mixer.capturedLevels(),
+            callAppID: mixer.callAppID,
+            duckExclusions: mixer.duckExclusions,
+            destinationUID: voice.destinationUID,
+            monitorUID: voice.monitorUID,
+            monitorEnabled: voice.monitorEnabled,
+            preset: voice.preset.rawValue,
+            pitchCents: voice.pitchOffset,
+            gateThreshold: voice.gateThreshold))
+        storeProfiles()
+        profileName = ""
+    }
+
+    private func apply(_ profile: SessionProfile) {
+        voice.beginRouteEdit()
+        mixer.apply(routes: profile.routes, levels: profile.levels, callAppID: profile.callAppID, duckExclusions: profile.duckExclusions)
+        if let preset = VoicePreset(rawValue: profile.preset) {
+            voice.preset = preset
+        }
+        voice.pitchOffset = profile.pitchCents
+        voice.gateThreshold = profile.gateThreshold
+        voice.monitorEnabled = profile.monitorEnabled
+        voice.monitorUID = profile.monitorUID
+        voice.destinationUID = profile.destinationUID
+        voice.endRouteEdit()
+    }
+
+    private func delete(_ profile: SessionProfile) {
+        profiles.removeAll { $0.id == profile.id }
+        storeProfiles()
     }
 }

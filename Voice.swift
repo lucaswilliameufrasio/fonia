@@ -24,20 +24,32 @@ final class Voice: ObservableObject {
     @Published var preset: VoicePreset {
         didSet {
             defaults.set(preset.rawValue, forKey: "voicePreset")
-            mix.apply(preset)
+            mix.apply(preset, pitchOffset: pitchOffset)
         }
     }
     @Published var destinationUID: String {
-        didSet { defaults.set(destinationUID, forKey: "voiceDestinationUID") }
+        didSet {
+            defaults.set(destinationUID, forKey: "voiceDestinationUID")
+            scheduleRetarget()
+        }
     }
     @Published var microphoneUID: String {
-        didSet { defaults.set(microphoneUID, forKey: "microphoneUID") }
+        didSet {
+            defaults.set(microphoneUID, forKey: "microphoneUID")
+            scheduleRetarget()
+        }
     }
     @Published var monitorEnabled: Bool {
-        didSet { defaults.set(monitorEnabled, forKey: "monitorEnabled") }
+        didSet {
+            defaults.set(monitorEnabled, forKey: "monitorEnabled")
+            scheduleRetarget()
+        }
     }
     @Published var monitorUID: String {
-        didSet { defaults.set(monitorUID, forKey: "monitorUID") }
+        didSet {
+            defaults.set(monitorUID, forKey: "monitorUID")
+            scheduleRetarget()
+        }
     }
     @Published var voiceVolume: Float {
         didSet {
@@ -64,6 +76,33 @@ final class Voice: ObservableObject {
     @Published var talkChord: KeyChord {
         didSet { save(talkChord, key: "talkChord") }
     }
+    @Published var mixerChord: KeyChord {
+        didSet { save(mixerChord, key: "mixerChord") }
+    }
+    @Published var pitchOffset: Float {
+        didSet {
+            let clamped = min(max(pitchOffset, -800), 800)
+            if clamped != pitchOffset {
+                pitchOffset = clamped
+                return
+            }
+            defaults.set(pitchOffset, forKey: "pitchOffset")
+            mix.apply(preset, pitchOffset: pitchOffset)
+        }
+    }
+    @Published var gateThreshold: Float {
+        didSet {
+            let clamped = min(max(gateThreshold, 0), 0.2)
+            if clamped != gateThreshold {
+                gateThreshold = clamped
+                return
+            }
+            defaults.set(gateThreshold, forKey: "gateThreshold")
+            mix.setGate(threshold: gateThreshold)
+        }
+    }
+    @Published var shortcutWarning = ""
+    private var routeEdits = 0
     @Published private(set) var outputs: [OutputEndpoint] = []
     @Published private(set) var microphones: [MicrophoneChoice] = []
     @Published private(set) var inputLevel: Float = 0
@@ -108,6 +147,9 @@ final class Voice: ObservableObject {
         pushToTalk = defaults.bool(forKey: "pushToTalk")
         muteChord = Self.loadChord(defaults, key: "muteChord") ?? KeyChord(keyCode: 46, modifiers: KeyModifier([.control, .option]).rawValue, label: "M")
         talkChord = Self.loadChord(defaults, key: "talkChord") ?? KeyChord(keyCode: nil, modifiers: KeyModifier([.control, .option]).rawValue, label: "segurar")
+        mixerChord = Self.loadChord(defaults, key: "mixerChord") ?? KeyChord(keyCode: 3, modifiers: KeyModifier([.control, .option]).rawValue, label: "F")
+        pitchOffset = defaults.object(forKey: "pitchOffset") as? Float ?? 0
+        gateThreshold = defaults.object(forKey: "gateThreshold") as? Float ?? 0.02
         mix.voiceVolume = voiceVolume
         mix.monitorVolume = monitorVolume
         mix.onLevel = { [weak self] level, dropped in
@@ -204,13 +246,25 @@ final class Voice: ObservableObject {
         }
     }
 
-    func start(preview: Bool = false) async {
+    enum VoiceListen {
+        case live
+        case systemPreview
+        case callPreview
+    }
+
+    func start(_ listen: VoiceListen = .live) async {
         if mix.running || state == .requesting {
             return
         }
-        let route = preview ? FoniaOutput() : destinationID
-        if route == 0 || (preview && isVirtual(route)) {
-            state = .failed(preview
+        let route: UInt32
+        switch listen {
+        case .live, .callPreview:
+            route = destinationID
+        case .systemPreview:
+            route = FoniaOutput()
+        }
+        if route == 0 || (listen == .systemPreview && isVirtual(route)) {
+            state = .failed(listen == .systemPreview
                 ? "Selecione os fones como saída padrão do Mac para ouvir o teste."
                 : "Escolha para onde enviar a voz.")
             return
@@ -219,7 +273,7 @@ final class Voice: ObservableObject {
             state = .failed("Escolha um microfone físico. BlackHole não pode ser a entrada.")
             return
         }
-        previewOutput = preview ? route : nil
+        previewOutput = listen == .live ? nil : route
         let token = UUID()
         session = token
         state = .requesting
@@ -239,20 +293,22 @@ final class Voice: ObservableObject {
             previewOutput = nil
             return
         }
-        let monitor = (!preview && monitorEnabled) ? monitorID : nil
+        let monitor = (listen != .systemPreview && monitorEnabled) ? monitorID : nil
         do {
             try mix.start(
                 microphoneID: microphoneUID.isEmpty ? nil : microphoneUID,
                 destination: route,
                 monitor: monitor,
-                preset: preset)
-            transmitting = pushToTalk ? talkHeld : true
+                preset: preset,
+                pitchOffset: pitchOffset,
+                gateThreshold: gateThreshold)
+            transmitting = listen == .live && pushToTalk ? talkHeld : true
             mix.transmitting = transmitting
             mix.voiceVolume = voiceVolume
             mix.applyVoiceVolume()
             state = .running
             onEngine(true)
-            if preview {
+            if listen != .live {
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(5))
                     guard let self, self.session == token else { return }
@@ -263,6 +319,17 @@ final class Voice: ObservableObject {
             state = .failed("Não foi possível iniciar a voz: \(error.localizedDescription)")
             previewOutput = nil
             onEngine(false)
+        }
+    }
+
+    func beginRouteEdit() {
+        routeEdits += 1
+    }
+
+    func endRouteEdit() {
+        routeEdits = max(0, routeEdits - 1)
+        if routeEdits == 0 {
+            scheduleRetarget()
         }
     }
 
@@ -317,6 +384,39 @@ final class Voice: ObservableObject {
 
     func stopSounds() {
         mix.stopSounds()
+    }
+
+    private func scheduleRetarget() {
+        if routeEdits > 0 || state != .running || previewOutput != nil {
+            return
+        }
+        let route = destinationID
+        if route == 0 {
+            stop()
+            state = .failed("A saída foi desconectada. Reconecte o dispositivo ou escolha outra saída.")
+            return
+        }
+        if let selected = microphones.first(where: { $0.id == microphoneUID }), selected.name.hasPrefix("BlackHole") {
+            stop()
+            state = .failed("Escolha um microfone físico. BlackHole não pode ser a entrada.")
+            return
+        }
+        do {
+            try mix.start(
+                microphoneID: microphoneUID.isEmpty ? nil : microphoneUID,
+                destination: route,
+                monitor: monitorEnabled ? monitorID : nil,
+                preset: preset,
+                pitchOffset: pitchOffset,
+                gateThreshold: gateThreshold)
+            mix.transmitting = transmitting
+            mix.voiceVolume = voiceVolume
+            mix.applyVoiceVolume()
+            mix.setMonitorVolume(monitorVolume)
+        } catch {
+            stop()
+            state = .failed("Não foi possível trocar a rota: \(error.localizedDescription)")
+        }
     }
 
     private func isVirtual(_ id: UInt32) -> Bool {
@@ -374,18 +474,24 @@ struct VoicePanel: View {
             Picker("Voz", selection: $voice.preset) {
                 ForEach(VoicePreset.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            Slider(value: $voice.pitchOffset, in: -800...800).accessibilityLabel("Tom da voz")
+            Text(voice.pitchOffset == 0 ? "Tom do preset." : "Tom \(voice.pitchOffset > 0 ? "+" : "")\(Int(voice.pitchOffset.rounded())) cents em relação ao preset.")
+                .font(.caption)
+            Slider(value: $voice.gateThreshold, in: 0...0.08).accessibilityLabel("Corte de ruído")
+            Text(voice.gateThreshold <= 0 ? "Corte de ruído desligado." : "O corte de ruído fecha o microfone quando você não está falando.")
+                .font(.caption)
             Picker("Microfone", selection: $voice.microphoneUID) {
                 Text("Padrão do Mac").tag("")
                 ForEach(voice.microphones) { microphone in
                     Text(microphone.name).tag(microphone.id)
                 }
-            }.disabled(voice.state == .running || voice.state == .requesting)
+            }.disabled(voice.state == .requesting)
             Picker("Enviar para", selection: $voice.destinationUID) {
                 Text("Escolha uma saída").tag("")
                 ForEach(voice.outputs) { output in
                     Text(output.kind == .physical ? output.name : "\(output.name) · virtual").tag(output.uid)
                 }
-            }.disabled(voice.state == .running || voice.state == .requesting)
+            }.disabled(voice.state == .requesting)
             Toggle("Ouvir nos fones", isOn: $voice.monitorEnabled)
             if voice.monitorEnabled {
                 Picker("Monitor", selection: $voice.monitorUID) {
@@ -393,7 +499,7 @@ struct VoicePanel: View {
                     ForEach(voice.outputs) { output in
                         Text(output.name).tag(output.uid)
                     }
-                }.disabled(voice.state == .running || voice.state == .requesting)
+                }.disabled(voice.state == .requesting)
                 Slider(value: $voice.monitorVolume, in: 0...1).accessibilityLabel("Volume do monitor")
                 Text("Você se ouve em \(voice.monitorName). Alto-falantes podem realimentar o microfone.")
                     .font(.caption)
@@ -423,8 +529,10 @@ struct VoicePanel: View {
                     Text(message).font(.callout)
                 }
                 Button("Ativar microfone") { Task { await voice.start() } }.disabled(voice.destinationID == 0)
-                Button("Ouvir teste de 5 segundos") { Task { await voice.start(preview: true) } }
-                Text("O teste usa a saída padrão. Prefira fones para evitar microfonia.").font(.caption)
+                Button("Ouvir teste de 5 segundos") { Task { await voice.start(.systemPreview) } }
+                Button("Ouvir teste no destino da chamada") { Task { await voice.start(.callPreview) } }
+                    .disabled(voice.destinationID == 0)
+                Text("O teste de 5 segundos usa a saída padrão. O teste no destino envia o sinal para a interface da chamada. Prefira fones para evitar microfonia.").font(.caption)
             }
             if !voice.message.isEmpty {
                 Text(voice.message).font(.caption)

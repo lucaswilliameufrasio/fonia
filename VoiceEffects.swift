@@ -8,6 +8,21 @@ enum VoicePreset: String, CaseIterable {
     case radio = "Rádio"
 }
 
+func presetPitch(_ preset: VoicePreset) -> Float {
+    switch preset {
+    case .deep:
+        return -500
+    case .bright:
+        return 500
+    case .radio, .natural:
+        return 0
+    }
+}
+
+func resolvedPitch(preset: VoicePreset, offset: Float) -> Float {
+    presetPitch(preset) + min(max(offset, -800), 800)
+}
+
 final class VoiceEffects {
     let gain = AVAudioMixerNode()
     let pitch = AVAudioUnitTimePitch()
@@ -28,23 +43,18 @@ final class VoiceEffects {
         engine.connect(color, to: output, format: format)
     }
 
-    func apply(_ preset: VoicePreset) {
+    func apply(_ preset: VoicePreset, pitchOffset: Float = 0) {
+        let cents = resolvedPitch(preset: preset, offset: pitchOffset)
+        pitch.pitch = cents
+        pitch.bypass = abs(cents) < 1 && (preset == .natural || preset == .radio)
         switch preset {
         case .deep:
-            pitch.pitch = -500
-            pitch.bypass = false
             boost = 1.05
         case .bright:
-            pitch.pitch = 500
-            pitch.bypass = false
             boost = 1
         case .radio:
-            pitch.pitch = 0
-            pitch.bypass = true
             boost = 1.15
         case .natural:
-            pitch.pitch = 0
-            pitch.bypass = true
             boost = 1
         }
         gain.outputVolume = boost

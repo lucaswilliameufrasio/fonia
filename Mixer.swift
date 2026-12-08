@@ -55,6 +55,22 @@ final class Mixer: ObservableObject {
             }
         }
     }
+    @Published var callAppID: String {
+        didSet {
+            defaults.set(callAppID, forKey: "callAppID")
+            reapply()
+        }
+    }
+    @Published var duckExclusions: [String] {
+        didSet {
+            if let data = try? JSONEncoder().encode(duckExclusions) {
+                defaults.set(data, forKey: "duckExclusions")
+            }
+            reapply()
+        }
+    }
+    @Published var soloID: String?
+    @Published private(set) var recents: [RecentSource] = []
     @Published private(set) var ducking = false
     @Published private(set) var sources = [Source]()
     @Published private(set) var levels = [String: Float]()
@@ -79,6 +95,17 @@ final class Mixer: ObservableObject {
             duckEnabled = defaults.bool(forKey: "duckEnabled")
         }
         duckAmount = defaults.object(forKey: "duckAmount") as? Float ?? 0.35
+        callAppID = defaults.string(forKey: "callAppID") ?? ""
+        if let data = defaults.data(forKey: "duckExclusions"),
+           let decoded = try? JSONDecoder().decode([String].self, from: data) {
+            duckExclusions = decoded
+        } else {
+            duckExclusions = []
+        }
+        if let data = defaults.data(forKey: "recentSources"),
+           let decoded = try? JSONDecoder().decode([RecentSource].self, from: data) {
+            recents = decoded
+        }
         routes = [:]
         if let data = defaults.data(forKey: "routes"),
            let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
@@ -122,7 +149,7 @@ final class Mixer: ObservableObject {
                 channels.removeValue(forKey: key)?.stop()
                 routed.removeValue(forKey: key)
                 if let source, desired != 0 {
-                    let gain = renderedGain(user: userGain(key), ducking: ducking, amount: duckAmount)
+                    let gain = playbackGain(for: key)
                     if gain < 0.999 || editing.contains(key) {
                         connect(source, device: desired, value: gain >= 0.999 ? 1 : gain)
                     }
@@ -154,6 +181,59 @@ final class Mixer: ObservableObject {
         if sources != nextSources {
             sources = nextSources
         }
+        var nextRecents = recents
+        for source in nextSources {
+            nextRecents = rememberRecent(nextRecents, source: RecentSource(id: source.id, name: source.name, iconPath: source.icon?.path), limit: 8)
+        }
+        if nextRecents != recents {
+            recents = nextRecents
+            if let data = try? JSONEncoder().encode(recents) {
+                defaults.set(data, forKey: "recentSources")
+            }
+        }
+    }
+
+    var idleRecents: [RecentSource] {
+        let playing = Set(sources.map(\.id))
+        return recents.filter { !playing.contains($0.id) }
+    }
+
+    func source(for recent: RecentSource) -> Source {
+        if let playing = sources.first(where: { $0.id == recent.id }) {
+            return playing
+        }
+        return Source(id: recent.id, name: recent.name, icon: recent.iconPath.map { URL(fileURLWithPath: $0) }, objects: [])
+    }
+
+    func capturedLevels() -> [String: Float] {
+        var result = [String: Float]()
+        for (key, value) in saved {
+            result[key] = value.level
+        }
+        for (key, value) in levels {
+            result[key] = value
+        }
+        return result
+    }
+
+    func apply(routes nextRoutes: [String: String], levels nextLevels: [String: Float], callAppID nextCall: String, duckExclusions nextExclusions: [String]) {
+        soloID = nil
+        routes = nextRoutes
+        var stored = [String: SavedLevel]()
+        var live = [String: Float]()
+        for (key, value) in nextLevels {
+            let clamped = min(max(value, 0), 1)
+            stored[key] = SavedLevel(level: clamped, beforeMute: nil)
+            live[key] = clamped
+        }
+        saved = stored
+        levels = live
+        if rememberLevels, let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: "savedLevels")
+        }
+        callAppID = nextCall
+        duckExclusions = nextExclusions
+        reapply()
     }
 
     func setMaster(_ value: Float) {
@@ -182,6 +262,9 @@ final class Mixer: ObservableObject {
             levels[source.id] = clamped
         }
         remember(source.id)
+        if source.objects.isEmpty {
+            return
+        }
         push(source)
     }
 
@@ -207,6 +290,27 @@ final class Mixer: ObservableObject {
             routes.removeValue(forKey: source.id)
         }
         push(source)
+    }
+
+    func toggleSolo(_ id: String) {
+        soloID = soloID == id ? nil : id
+        reapply()
+    }
+
+    func toggleCallApp(_ id: String) {
+        callAppID = callAppID == id ? "" : id
+    }
+
+    func toggleExclusion(_ id: String) {
+        if let index = duckExclusions.firstIndex(of: id) {
+            duckExclusions.remove(at: index)
+        } else {
+            duckExclusions.append(id)
+        }
+    }
+
+    func protects(_ id: String) -> Bool {
+        id == callAppID || duckExclusions.contains(id)
     }
 
     func routeTitle(for source: Source) -> String {
@@ -240,6 +344,16 @@ final class Mixer: ObservableObject {
         levels[id] ?? 1
     }
 
+    private func playbackGain(for id: String) -> Float {
+        renderedGain(
+            user: userGain(id),
+            ducking: ducking,
+            amount: duckAmount,
+            protected: protects(id),
+            soloed: soloID == id,
+            soloing: soloID != nil)
+    }
+
     private func reapply() {
         for source in sources {
             push(source)
@@ -247,8 +361,11 @@ final class Mixer: ObservableObject {
     }
 
     private func push(_ source: Source) {
+        if source.objects.isEmpty {
+            return
+        }
         let user = userGain(source.id)
-        let gain = renderedGain(user: user, ducking: ducking, amount: duckAmount)
+        let gain = playbackGain(for: source.id)
         let connected = channels[source.id] != nil
         let dragging = editing.contains(source.id) && user >= 0.999
         let target = device(for: source, fallback: output == 0 ? FoniaOutput() : output)

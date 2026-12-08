@@ -1,5 +1,23 @@
 import AppKit
+import ApplicationServices
 import Carbon
+
+func accessibilityTrusted() -> Bool {
+    AXIsProcessTrusted()
+}
+
+func promptForAccessibility() {
+    let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+    let options = [key: true] as CFDictionary
+    AXIsProcessTrustedWithOptions(options)
+}
+
+struct RejectedHotkey: Equatable {
+    var id: UInt32
+    var status: Int32
+}
+
+let hotkeyClashInApp: Int32 = 1
 
 private let hotKeyClass = OSType(0x686F746B)
 private let hotKeyPressed = UInt32(5)
@@ -11,6 +29,7 @@ private let hotKeyParameterType = EventParamType(0x686B6964)
 final class HotkeyCenter {
     static let shared = HotkeyCenter()
     private var installed = false
+    private var flagsReady = false
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var press: [UInt32: () -> Void] = [:]
     private var releaseHandlers: [UInt32: () -> Void] = [:]
@@ -33,6 +52,7 @@ final class HotkeyCenter {
             EventTypeSpec(eventClass: hotKeyClass, eventKind: hotKeyPressed),
             EventTypeSpec(eventClass: hotKeyClass, eventKind: hotKeyReleased)
         ]
+        ensureFlagsMonitor()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
             guard let event else { return OSStatus(eventNotHandledErr) }
             var hotKey = EventHotKeyID()
@@ -58,29 +78,41 @@ final class HotkeyCenter {
             }
             return noErr
         }, 2, &spec, nil, nil)
-        let handler: (NSEvent) -> Void = { event in
-            Task { @MainActor in HotkeyCenter.shared.flags(event) }
-        }
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: handler) {
-            monitors.append(monitor)
-        }
-        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in
-            handler(event)
-            return event
-        }) {
-            monitors.append(monitor)
-        }
         installed = true
     }
 
-    func replace(_ actions: [(id: UInt32, chord: KeyChord, press: () -> Void, release: (() -> Void)?)], talk: KeyChord?, onTalk: @escaping (Bool) -> Void) {
+    func ensureFlagsMonitor() {
+        if flagsReady || !accessibilityTrusted() {
+            return
+        }
+        let handler: (NSEvent) -> Void = { event in
+            let flags = event.modifierFlags.rawValue
+            Task { @MainActor in HotkeyCenter.shared.flags(flags) }
+        }
+        guard let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: handler) else {
+            return
+        }
+        monitors.append(global)
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in
+            handler(event)
+            return event
+        }) {
+            monitors.append(local)
+        }
+        flagsReady = true
+    }
+
+    func replace(_ actions: [(id: UInt32, chord: KeyChord, press: () -> Void, release: (() -> Void)?)], talk: KeyChord?, onTalk: @escaping (Bool) -> Void) -> [RejectedHotkey] {
         install()
         clearKeys()
         self.talk = talk
         self.onTalk = onTalk
         talkDown = false
+        var rejected: [RejectedHotkey] = []
         for action in actions {
-            guard let keyCode = action.chord.keyCode else { continue }
+            guard let keyCode = action.chord.keyCode else {
+                continue
+            }
             let hotKeyID = EventHotKeyID(signature: OSType(0x464F4E49), id: action.id)
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(keyCode, carbonModifiers(action.chord.modifiers), hotKeyID, GetApplicationEventTarget(), 0, &ref)
@@ -88,13 +120,18 @@ final class HotkeyCenter {
                 refs[action.id] = ref
                 press[action.id] = action.press
                 releaseHandlers[action.id] = action.release
+            } else if hotkeyWasRejected(status) {
+                rejected.append(RejectedHotkey(id: action.id, status: status))
             }
         }
+        return rejected
     }
 
-    private func flags(_ event: NSEvent) {
-        guard let talk, talk.keyCode == nil else { return }
-        let held = modifierChord(held: event.modifierFlags.rawValue, wanted: talk.modifiers)
+    private func flags(_ raw: UInt) {
+        guard let talk, talk.keyCode == nil else {
+            return
+        }
+        let held = modifierChord(held: raw, wanted: talk.modifiers)
         if held == talkDown {
             return
         }

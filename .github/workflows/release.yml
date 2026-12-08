@@ -27,6 +27,8 @@ jobs:
       - env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
+          NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main

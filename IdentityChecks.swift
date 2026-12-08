@@ -8,6 +8,8 @@ struct IdentityChecks {
         precondition(SourceIdentity.owner(of: helper)?.path == app.path)
         precondition(SourceIdentity.owner(of: app.appendingPathComponent("Contents/MacOS/Browser"))?.path == app.path)
         precondition(SourceIdentity.owner(of: URL(fileURLWithPath: "/usr/bin/afplay")) == nil)
+        precondition(canonicalBundleIdentifier("com.hnc.Discord.helper") == "com.hnc.Discord")
+        precondition(canonicalProcessName("Discord Helper") == "Discord")
         if let argument = CommandLine.arguments.dropFirst().first, let pid = Int32(argument) {
             print(SourceIdentity.resolve(pid: pid, object: 0).name)
         }

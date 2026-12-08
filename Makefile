@@ -28,12 +28,27 @@ check-offline: build
 	build/logic-checks
 	xcrun swiftc -target $(TARGET) -parse-as-library VoiceEffects.swift VoiceChecks.swift -framework AudioToolbox -framework AVFAudio -o build/voice-checks
 	build/voice-checks
-	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h SourceIdentity.swift IdentityChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o build/identity-checks
+	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h ProductLogic.swift SourceIdentity.swift IdentityChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -o build/identity-checks
 	build/identity-checks
 	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h ProductLogic.swift VoiceRoute.swift VirtualMicSetup.swift VoiceEffects.swift RouteChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework CryptoKit -o build/route-checks
 	build/route-checks --offline
 	xcrun swiftc -target $(TARGET) -parse-as-library -import-objc-header Audio.h ProductLogic.swift DeviceCatalog.swift VoiceEffects.swift VoiceRoute.swift VirtualMicSetup.swift CallMix.swift Hotkeys.swift Voice.swift Soundboard.swift SoundChecks.swift build/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework CryptoKit -o build/sound-checks
 	build/sound-checks
+
+.PHONY: universal build-arch
+build-arch:
+	mkdir -p build/arch-$(ARCH)
+	xcrun clang -target $(TARGET) -fobjc-arc -Wall -Werror -c Audio.m -o build/arch-$(ARCH)/Audio.o
+	xcrun swiftc -target $(TARGET) -O -parse-as-library -import-objc-header Audio.h $(SWIFT) build/arch-$(ARCH)/Audio.o -framework CoreAudio -framework AudioToolbox -framework AVFoundation -framework Security -o build/arch-$(ARCH)/Fonia
+
+universal:
+	$(MAKE) build-arch ARCH=arm64
+	$(MAKE) build-arch ARCH=x86_64
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
+	lipo -create build/arch-arm64/Fonia build/arch-x86_64/Fonia -output "$(BIN)"
+	cp Info.plist "$(APP)/Contents/Info.plist"
+	cp brand/Fonia.icns "$(APP)/Contents/Resources/Fonia.icns"
+	codesign --force --sign - "$(APP)"
 
 .PHONY: release
 .PHONY: diagnostics
@@ -42,4 +57,6 @@ diagnostics: build
 	build/mixer-diagnostics
 
 release:
-	/bin/zsh release/notarize.zsh
+	$(MAKE) check-offline
+	$(MAKE) universal
+	FONIA_SKIP_REBUILD=1 /bin/zsh release/notarize.zsh
